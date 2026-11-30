@@ -34,6 +34,7 @@ const checkpointVersions = [
 export function isSelfTopicPromptVersion(version: string) {
 	return [
 		'foundation-broker-v1',
+		'foundation-broker-v2',
 		'foundation-self-topics-v1',
 		'foundation-self-topics-v2',
 		'foundation-self-topics-v3',

@@ -1107,7 +1107,10 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
     await makeCallDue(importJob.conversationId);
     assert.equal(await processDorianFoundationCall(async()=>assert.fail('An import must not fetch a provider transcript.')),true);
     const importedReview = await operator.load({locals:devOwner,url:new URL(imported.pathname,importUrl),params:{id:importJobId},setHeaders() {}});
-    assert.ok(importedReview.appliedAnalysis);
+    // Reopen the encrypted report through the operator route after automatic save.
+    const structure = importedReview.appliedAnalysis.find(panel => panel.heading === 'Structural contamination audit');
+    assert.ok(structure.items.some(item => item.text.includes('Flags: NONE')));
+    assert.ok(importedReview.appliedAnalysis.some(panel => panel.heading === 'Final proposed Living Understanding v1'));
     assert.equal(importedReview.history[0].topics[0].title,'Marketing collaborator');
 
 	} finally {

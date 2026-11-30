@@ -16,6 +16,12 @@ export type BrokerTopic = {
 	effect: Topic['effect'];
 	turns: string[];
 };
+// These sections are stored in the private receipt, never in operational logs.
+export type ReportSection = (
+	heading: string,
+	items: { title: string; text: string }[],
+	attempt?: number
+) => void;
 export type Generate = <T>(request: {
 	purpose: string;
 	systemPrompt: string;

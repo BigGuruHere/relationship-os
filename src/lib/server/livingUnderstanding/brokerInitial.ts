@@ -11,12 +11,19 @@ import {
 	validateTurnAnchoredRevisionDraft,
 	validateTopicRestructureDraft
 } from './revisionPolicy.mjs';
-import { renderTurns, type Generate, type TurnPacket, type BrokerTopic } from './brokerTypes';
+import {
+	renderTurns,
+	type ReportSection,
+	type Generate,
+	type TurnPacket,
+	type BrokerTopic
+} from './brokerTypes';
 
 export async function brokerInitial(
 	packet: TurnPacket,
 	sourceId: string,
-	generate: Generate
+	generate: Generate,
+	report: ReportSection
 ): Promise<BrokerTopic[]> {
 	const data = { packet, context: renderTurns(packet.turns) };
 	const inventoryText = '[]';
@@ -66,6 +73,20 @@ export async function brokerInitial(
 	);
 	if (!discovery.validForReview || discovery.errors.length)
 		throw new Error('Invalid Broker discovery');
+	report(
+		'Discovered areas',
+		discovery.areas.map((a) => ({
+			title: a.label,
+			text: [a.reason, a.relevantTurnIds.join(', ')].join('\n')
+		}))
+	);
+	report(
+		'Operational knowledge',
+		discovery.operationalUnits.map((u) => ({
+			title: u.kind + ' · ' + u.certainty,
+			text: [u.statement, u.operationalReasons.join(', '), u.evidenceTurnIds.join(', ')].join('\n')
+		}))
+	);
 	const groups = consolidateSemanticAreasForRevision(discovery.areas);
 	const seeds: Seed[] = [];
 	const turnIds = new Map<string, string[]>();
@@ -138,7 +159,18 @@ export async function brokerInitial(
 		}
 	}
 	if (!seeds.length) return [];
-	const analysis = await structure(seeds, generate);
+	// Broker supplies discovered operational knowledge to both the initial review and its repair.
+	const operationalPacket = discovery.operationalUnits.map(
+		({ unitId, kind, certainty, statement, operationalReasons }) => ({
+			unitId,
+			kind,
+			certainty,
+			statement,
+			operationalReasons,
+			status: 'ACTIVE'
+		})
+	);
+	const analysis = await structure(seeds, operationalPacket, generate, report);
 	if (!analysis.validForReview || analysis.errors.length)
 		throw new Error('Invalid Broker structural review');
 	return analysis.proposedTopics.map((topic) => ({
@@ -162,7 +194,20 @@ type Seed = {
 	sourceInteractionId: string;
 	sourceInteractionIds?: string[];
 };
-async function structure(priorSeeds: Seed[], generate: Generate) {
+type OperationalUnit = {
+	unitId: string;
+	kind: string;
+	certainty: string;
+	statement: string;
+	operationalReasons: unknown[];
+	status: string;
+};
+async function structure(
+	priorSeeds: Seed[],
+	operationalPacket: OperationalUnit[],
+	generate: Generate,
+	report: ReportSection
+) {
 	const topicPacket = priorSeeds.map((seed) => ({
 		targetKey: seed.targetKey,
 		topicName: seed.topicName,
@@ -173,7 +218,10 @@ async function structure(priorSeeds: Seed[], generate: Generate) {
 				? seed.sourceInteractionIds
 				: [seed.sourceInteractionId]
 	}));
-	if (JSON.stringify(topicPacket).length > 42000) {
+	if (
+		JSON.stringify(topicPacket).length > 42000 ||
+		JSON.stringify(operationalPacket).length > 18000
+	) {
 		throw new Error(
 			'The prior experimental understanding is too large for this restructuring experiment.'
 		);
@@ -294,13 +342,14 @@ async function structure(priorSeeds: Seed[], generate: Generate) {
 		].join('\n'),
 		userPrompt: [
 			`CURRENT TOPIC UNDERSTANDINGS:\n${JSON.stringify(topicPacket)}`,
-			`CURRENT OPERATIONAL KNOWLEDGE (context only, not a requirement to create topics):\n[]`
+			`CURRENT OPERATIONAL KNOWLEDGE (context only, not a requirement to create topics):\n${JSON.stringify(operationalPacket)}`
 		].join('\n\n'),
 		outputSchema: restructureOutputSchema
 	});
 
 	const reviewedStructured = answer.structured;
-	let analysis = validateTopicRestructureDraft(reviewedStructured, priorSeeds);
+	const firstAnalysis = validateTopicRestructureDraft(reviewedStructured, priorSeeds);
+	let analysis = firstAnalysis;
 
 	// Stage 8.12.14.3: validator-guided recovery. The first structural model response is
 	// deliberately not trusted merely because it is well-formed JSON. If it violates the
@@ -308,6 +357,10 @@ async function structure(priorSeeds: Seed[], generate: Generate) {
 	// original proposal and exact validator failures. The repair may only complete/correct the
 	// structural audit. It must not reconsider source meaning or introduce new knowledge.
 	if (!analysis.validForReview && analysis.errors.length) {
+		report(
+			'Structural validation warnings',
+			analysis.errors.map((text) => ({ title: 'Repair requested', text }))
+		);
 		const repairAnswer = await generate<{ topicAudits?: unknown; proposedTopics?: unknown }>({
 			purpose: 'dating_private_topic_restructure_repair',
 			systemPrompt: [
@@ -331,7 +384,7 @@ async function structure(priorSeeds: Seed[], generate: Generate) {
 			].join('\n'),
 			userPrompt: [
 				`CURRENT TOPIC UNDERSTANDINGS:\n${JSON.stringify(topicPacket)}`,
-				`CURRENT OPERATIONAL KNOWLEDGE (context only):\n[]`,
+				`CURRENT OPERATIONAL KNOWLEDGE (context only):\n${JSON.stringify(operationalPacket)}`,
 				`INVALID STRUCTURAL REVIEW:\n${JSON.stringify(reviewedStructured)}`,
 				`DETERMINISTIC VALIDATOR FAILURES:\n${JSON.stringify(analysis.errors)}`
 			].join('\n\n'),
@@ -341,5 +394,76 @@ async function structure(priorSeeds: Seed[], generate: Generate) {
 		analysis = repairedAnalysis;
 	}
 
+	// Use the validator's derived coverage and placement, including when the repair is held.
+	const attempt = analysis === firstAnalysis ? 1 : 2;
+	report(
+		'Structural contamination audit',
+		analysis.audits.map((a) => ({
+			title: a.topicName + ' · ' + a.recommendedOperation,
+			text: [
+				'Concepts: ' + a.semanticConcepts.join(' · '),
+				'Flags: ' + a.contaminationFlags.join(', '),
+				'KEEP coherent: ' + (a.keepCoherent ? 'yes' : 'no'),
+				'Title fits: ' + (a.titleFitsCurrentState ? 'yes' : 'no'),
+				'Meaning coverage: ' + (a.meaningUnitsComplete ? 'complete' : 'incomplete'),
+				a.titleCurrentStateConcern,
+				a.explanation
+			]
+				.filter(Boolean)
+				.join('\n')
+		})),
+		attempt
+	);
+	report(
+		'Temporal and semantic placement validation',
+		analysis.ownership.map((u) => ({
+			title: u.sourceTopicName + ' · ' + u.temporalRole,
+			text: [
+				u.sourceExcerpt,
+				'Purpose: ' + u.purposeContext,
+				'Canonical anchor: ' + (u.primaryHome || 'missing'),
+				u.primaryHomeFit
+			].join('\n')
+		})),
+		attempt
+	);
+	report(
+		'Semantic overlap validation',
+		analysis.semanticOverlapGroups.map((g) => ({
+			title: g.groupId + ' · ' + g.relationship,
+			text: g.canonicalMeaning + '\n' + g.meaningUnitRefs.join(' · ')
+		})),
+		attempt
+	);
+	report(
+		'Final proposed Living Understanding v1',
+		analysis.proposedTopics.map((t) => ({
+			title: t.label + ' · ' + t.operation,
+			text: [
+				t.proposedUnderstanding,
+				'Built from: ' +
+					t.sourceTargetKeys
+						.map((k) => priorSeeds.find((s) => s.targetKey === k)?.topicName ?? k)
+						.join(' + '),
+				t.temporalScope,
+				'Why: ' + t.reason
+			].join('\n')
+		})),
+		attempt
+	);
+	report(
+		'Coverage check',
+		analysis.coverage.map((c) => ({
+			title: c.topicName,
+			text: 'Represented in ' + c.proposedTopicCount + ' proposed topics.'
+		})),
+		attempt
+	);
+	if (analysis.errors.length)
+		report(
+			'Blocking structural warnings',
+			analysis.errors.map((text) => ({ title: 'Held', text })),
+			attempt
+		);
 	return analysis;
 }

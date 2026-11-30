@@ -123,7 +123,13 @@ export function brokerProviderFixture(system, prompt, phase) {
 		retirements: [],
 		issues:
 			phase === 'dorian-mixed' && data.topics.length === 2
-				? [{ topicIndex: 1, detail: 'The owner has not decided about equity.' }]
+				? [
+						{
+							topicIndex: 1,
+							kind: 'LOST_QUALIFICATION',
+							detail: 'The owner has not decided about equity.'
+						}
+					]
 				: [],
 		meanings: data.topics.map((t, topicIndex) => ({
 			topicIndex,

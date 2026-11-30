@@ -124,3 +124,7 @@ Accepted 2026-11-24. Provision complete private Foundation roots for a first dir
 ### Use Broker analysis for automatic Dorian learning
 
 Foundation owns the participant, transcript, eligible prior topics, source permissions, revisions and recall. Adapt Broker's first-call discovery, writing and structural validation, and its later-call impact review, to take these inputs directly. The adapter runs with Foundation's private model gateway and validates evidence before saving. It creates no legacy contact or Context Space. Keep operator-review experiments independently available.
+
+### Broker as the reference for Foundation Dorian understanding
+
+Use Broker's first-LU structure and longitudinal topic decisions as the product reference, including its private operator explanations. Foundation supplies identity, source custody, provenance, automatic saving and eligible recall. Keep a distinction between a structural coverage observation and a factual grounding failure that would put unsupported information into recall.

@@ -63,6 +63,8 @@ export type AssessmentProvenance = {
 
 // Private stage previews are kept separate from the operational trace.
 export type AssessmentStagePanel = {
+	// Validated Broker sections have their own labels in the private operator review.
+	heading?: string;
 	stage: Stage;
 	attempt: number;
 	items: { title: string; text: string }[];

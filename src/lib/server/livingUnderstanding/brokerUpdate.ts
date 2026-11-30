@@ -4,6 +4,7 @@ import {
 	renderTurns,
 	type EvidenceTurn,
 	type Generate,
+	type ReportSection,
 	type TurnPacket,
 	type BrokerTopic
 } from './brokerTypes';
@@ -321,7 +322,8 @@ ${JSON.stringify(editableRows.map((row) => row.ref))}`
 export async function brokerUpdate(
 	packet: TurnPacket,
 	baseline: Baseline,
-	generate: Generate
+	generate: Generate,
+	report: ReportSection
 ): Promise<BrokerTopic[]> {
 	const context = renderTurns(packet.turns);
 	const inventory = baseline.topics.map((topic) => ({
@@ -521,17 +523,43 @@ export async function brokerUpdate(
 		});
 	}
 
+	report(
+		'Impact on existing topics',
+		effects.map(({ topic, effect, reason, relevantTurnIds }) => ({
+			title: topic.realm + ' / ' + topic.topicName + ' · ' + effect,
+			text: [reason, relevantTurnIds.join(', ')].filter(Boolean).join('\n')
+		}))
+	);
+	report(
+		'New topics',
+		newTopics.map((t) => ({
+			title: t.realm + ' / ' + t.topicName,
+			text: [t.reason, t.relevantTurnIds.join(', ')].join('\n')
+		}))
+	);
 	if (!affectedTopics.length && !newTopics.length) return [];
 
 	// IT: A longitudinal update can be locally sensible yet still contaminate neighbouring topic
 	// boundaries when several meanings share one source turn. Audit the complete proposed snapshot,
 	// while permitting edits only to topics changed by this source.
-	await auditLongitudinalTopicBoundaries(
+	const boundary = await auditLongitudinalTopicBoundaries(
 		generate,
 		baseline,
 		affectedTopics,
 		newTopics,
 		renderTurns(packet.turns)
+	);
+
+	const labels = new Map([
+		...affectedTopics.map((t) => [t.topicIdentityId, t.topicName] as const),
+		...newTopics.map((t, i) => ['NEW:' + i, t.topicName] as const)
+	]);
+	report(
+		'Topic boundary review',
+		boundary.notes.map((n) => ({
+			title: (labels.get(n.ref) ?? n.ref) + ' · ' + n.status,
+			text: n.reason
+		}))
 	);
 
 	return [

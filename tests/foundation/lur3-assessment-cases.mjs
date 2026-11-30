@@ -1084,6 +1084,32 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.equal(quietRow.state, 'NO_CHANGE');
 		assert.equal(await count('FoundationLuRevision'), revisionsBeforeQuiet);
 
+    // A pasted transcript uses the same worker and saves to the signed-in Dev owner's LU.
+    phase = 'dorian-import';
+    const importRoute = await vite.ssrLoadModule('/src/routes/operator/dorian-foundation/+page.server.ts');
+    const importUrl = new URL('/operator/dorian-foundation', process.env.APP_ORIGIN_DEV);
+    const devOwner = { ...owner, env:'dev' };
+    const submitImport = () => ({
+      locals:devOwner,url:importUrl,setHeaders() {},
+      request:new Request(importUrl,{method:'POST',headers:{origin:importUrl.origin},body:new URLSearchParams({
+        importId:'82145678-1234-4234-8234-123456789abc',summary:'Imported test conversation',
+        utcTime:'2026-11-10T03:00',transcript:'Context: What are you working on?\nYou: I am looking for a marketing collaborator.'
+      })})
+    });
+    await assert.rejects(importRoute.actions.importTranscript({...submitImport(),locals:owner}),status(404));
+    await assert.rejects(importRoute.actions.importTranscript({...submitImport(),locals:{...participant,env:'dev'}}),status(404));
+    const imported = await redirectTo(importRoute.actions.importTranscript(submitImport()));
+    assert.equal((await redirectTo(importRoute.actions.importTranscript(submitImport()))).pathname,imported.pathname);
+    const importJobId = imported.pathname.split('/').at(-1);
+    const importJob = (await db.query('SELECT * FROM "DorianFoundationCall" WHERE id=$1',[importJobId])).rows[0];
+    assert.equal(importJob.ownerUserId,owner.user.id);
+    assert.ok(importJob.sourceId);
+    await makeCallDue(importJob.conversationId);
+    assert.equal(await processDorianFoundationCall(async()=>assert.fail('An import must not fetch a provider transcript.')),true);
+    const importedReview = await operator.load({locals:devOwner,url:new URL(imported.pathname,importUrl),params:{id:importJobId},setHeaders() {}});
+    assert.ok(importedReview.appliedAnalysis);
+    assert.equal(importedReview.history[0].topics[0].title,'Marketing collaborator');
+
 	} finally {
 		await browser?.close();
 		globalThis.fetch = previousFetch;

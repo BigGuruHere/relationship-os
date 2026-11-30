@@ -31,3 +31,6 @@ export const dorianUnverifiedPhoneGeneration = -1;
 
 export const dorianProcessingMessage = 'I’m still processing our last conversation. Please try again shortly.';
 export const dorianProviderWindowMs = 2 * 60 * 60_000;
+
+// Imported jobs have no live provider session.
+export const dorianImportPrefix = 'import_';

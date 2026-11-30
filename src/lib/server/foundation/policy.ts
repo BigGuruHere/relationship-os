@@ -5,7 +5,7 @@ import { error } from '@sveltejs/kit';
 import { buildScopedMacToken } from '$lib/crypto';
 import { verifyContactCaptureToken } from '$lib/server/core/contactCaptureToken';
 import { lockFoundationAccount } from './provisioning';
-import { dorianAutomaticLuEnabled, dorianConsentVersion, dorianProviderWindowMs, foundationDorianAgent, foundationDorianPhoneAgent } from './dorianCallConfig';
+import { dorianAutomaticLuEnabled, dorianConsentVersion, dorianImportPrefix, dorianProviderWindowMs, foundationDorianAgent, foundationDorianPhoneAgent } from './dorianCallConfig';
 
 type DorianGrant = { kind: 'worker'; lease: string } | { kind: 'operator'; actorId: string } | { kind: 'launch' };
 type DorianBinding = { id: string; subjectId: string; sourceId: string | null; candidateId: string | null; conversationId: string; agentId: string; telephone: boolean;
@@ -62,6 +62,7 @@ async function checkDorianGrant(tx: AppTransactionClient, id: string, ownerUserI
 		(call.lease !== grant.lease || call.state !== 'QUEUED'))
 		throw new FoundationDenied();
 	if (grant.kind === 'launch') {
+		if (call.conversationId.startsWith(dorianImportPrefix)) throw new FoundationDenied();
 		const agent = call.phoneChannelId ? foundationDorianPhoneAgent() : foundationDorianAgent();
 		if (call.agentId !== agent || Date.now() - call.createdAt.getTime() > dorianProviderWindowMs ||
 			(call.phoneChannelId && call.state !== 'QUEUED'))

@@ -1,10 +1,13 @@
 // Synthetic provider responses for the real telephone-to-app database workflow.
 export function brokerProviderFixture(system, prompt, phase) {
 	const goal = 'The caller is looking for a marketing collaborator.';
-	const topics = [
-		['Work', 'Marketing collaborator', 'T2', goal],
-		['Financing', 'Equity decision', 'T4', 'The caller will offer equity.']
-	];
+	const topics =
+		phase === 'dorian-import'
+			? [['Work', 'Marketing collaborator', 'T002', goal]]
+			: [
+					['Work', 'Marketing collaborator', 'T2', goal],
+					['Financing', 'Equity decision', 'T4', 'The caller will offer equity.']
+				];
 	if (prompt.includes('EXISTING TOPICS AND CURRENT STATEMENTS:'))
 		return {
 			operationalKnowledge: [],

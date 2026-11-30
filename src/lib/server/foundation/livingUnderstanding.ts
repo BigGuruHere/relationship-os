@@ -1,3 +1,4 @@
+import { brokerRequestKey } from '../livingUnderstanding/brokerTypes';
 // Foundation repository for prepared candidates and immutable topic snapshots.
 // Review reads and writes recheck source admission and the exact baseline.
 import { randomUUID } from 'node:crypto';
@@ -649,7 +650,7 @@ export function automaticallyApplyDorianLu(access: FoundationAccess, candidateId
 	const automatic = call?.automaticApproval;
 	// Only this lease's worker-generated self-topic candidate can be applied.
 	if (!automatic || !call.sourceId ||
-		candidateId !== assessmentId(access, call.sourceId, 'self-topics:' + automatic.runKey))
+		candidateId !== assessmentId(access, call.sourceId, brokerRequestKey(automatic.runKey)))
 		throw new FoundationDenied();
 	return applyLuCandidate(access, candidateId, null, { personId: call.subjectId, sourceId: call.sourceId });
 }

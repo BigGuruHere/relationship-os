@@ -1,3 +1,4 @@
+import { brokerProviderFixture } from './broker-provider-fixture.mjs';
 // Runs inside the disposable LUR-2 fixture and exercises the real model gateway
 // through a synthetic transport. All repository operations use the guarded client.
 import assert from 'node:assert/strict';
@@ -108,7 +109,11 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		const prompt = body.messages[1].content.split(
 			'\n\nReturn strict JSON matching this schema:'
 		)[0];
-		const data = JSON.parse(prompt);
+		if (process.env.RELISH_FOUNDATION_DORIAN_AUTO_LU === 'YES') {
+      const output = brokerProviderFixture(body.messages[0].content,prompt,phase);
+      return Response.json({choices:[{message:{content:JSON.stringify(output)}}]});
+    }
+    const data = JSON.parse(prompt);
 		const stage = data.topic ? (data.neighbours ? 'focused-compose' : 'edit-audit')
 			: data.draft ? 'audit' : data.decomposition ? 'compose' : 'decompose';
 		calls.push({ stage, data });
@@ -1054,7 +1059,8 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.equal(await processDorianFoundationCall(async () => ({
 			conversation_id: appContinuation.conversationId, agent_id: 'synthetic-agent', status: 'done',
 			transcript: [{ role: 'agent', message: 'When do you like to catch up?' },
-				{ role: 'user', message: 'Mornings are best for me.' }]
+				{ role: 'user', message: 'Mornings are best for me.' },
+                { role:'user', message:'I prefer a collaborator with documentary experience.' }]
 		})), true);
 		const appRow = (await db.query('SELECT id, state, failures FROM "DorianFoundationCall" WHERE "conversationId"=$1',
 			[appContinuation.conversationId])).rows[0];
@@ -1064,6 +1070,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		const context = appRecall.response.initiation.dynamicVariables;
 		assert.match(context.living_understanding, /Prefers mornings/);
 		assert.match(context.living_understanding, /looking for a marketing collaborator/);
+		assert.match(context.living_understanding, /documentary experience/);
 		assert.equal(context.last_call_summary, '');
 		const revisionsBeforeQuiet = await count('FoundationLuRevision');
 		phase = 'dorian-quiet';

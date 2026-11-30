@@ -56,7 +56,9 @@ export type AssessmentProvenance = {
 	invocations: { stage: Stage; attempt: number; invocationId: string; model: string }[];
 	repairs: { stage: Stage; reason: string }[];
 	stageReview?: AssessmentStagePanel[];
-	ownerEdits?: { topic: string; fromCandidateId: string; invocationId: string; model: string }[];
+	// Broker's original model outputs retain concept placement and source references inside the encrypted receipt.
+  brokerStages?: { purpose: string; invocationId: string; output: unknown }[];
+  ownerEdits?: { topic: string; fromCandidateId: string; invocationId: string; model: string }[];
 };
 
 // Private stage previews are kept separate from the operational trace.

@@ -1,3 +1,5 @@
+import { brokerRequestKey } from '../livingUnderstanding/brokerTypes';
+import { assessBrokerConversation } from '../livingUnderstanding/brokerAssessment';
 import { assessSelfTopics, isSelfTopicPromptVersion, type SelfTopicCheckpoint } from '../livingUnderstanding/selfTopicAssessment';
 // Application orchestration for the internal Foundation assessment operation.
 // The review route grants admission and records the owner decision separately.
@@ -80,7 +82,7 @@ export async function assessFoundationConversation(
 	personId: string,
 	sourceId: string,
 	requestKey: string,
-	options: { signal?: AbortSignal; sourceVersionId?: string; trace?: AssessmentTrace; stageReview?: AssessmentStagePanel[]; failureReference?: string; method?: 'SELF_TOPICS'; allowPartial?: boolean } = {}
+	options: { signal?: AbortSignal; sourceVersionId?: string; trace?: AssessmentTrace; stageReview?: AssessmentStagePanel[]; failureReference?: string; method?: 'SELF_TOPICS' | 'BROKER'; allowPartial?: boolean } = {}
 ) {
 	const prepare = await resolveFoundationAccess(locals, 'PREPARE_LU');
 	const store = await resolveFoundationAccess(locals, 'STORE_LU_CANDIDATE');
@@ -103,7 +105,9 @@ export async function runFoundationConversationAssessment(
 	if (options.sourceVersionId && input.packet.source.versionId !== options.sourceVersionId)
 		throw new FoundationConflict();
 	// Bind retries to the analysis method so earlier drafts cannot resume under a new workflow.
-	const assessmentKey = options.method === 'SELF_TOPICS' ? 'self-topics:' + requestKey : requestKey;
+	const broker = options.method === 'BROKER';
+	if (broker && !store.dorian) throw new FoundationConflict();
+	const assessmentKey = broker ? brokerRequestKey(requestKey) : options.method === 'SELF_TOPICS' ? 'self-topics:' + requestKey : requestKey;
 	const existing = await resumeLuAssessment(store, personId, input, assessmentKey);
 	if (existing) return { candidateId: existing.candidateId, outcome: existing.outcome };
 	// Resume only the consented browser workflow with a compatible server-side checkpoint.
@@ -116,7 +120,7 @@ export async function runFoundationConversationAssessment(
 	const assessmentDeadline = AbortSignal.timeout(assessmentTimeoutMs);
 	const model = privateAssessmentModel(assessmentDeadline);
 	const authorize = () => verifyLuAssessment(prepare, personId, input);
-	const assessment = selfTopics
+	const assessment = broker ? assessBrokerConversation(input, model, authorize, signal, options.stageReview) : selfTopics
 		? assessSelfTopics(input, model, authorize, signal, options.trace, options.stageReview,
 			store.dorian ? { checkpoint, save: (value) => { structuralCheckpoint = value; }, allowPartial: options.allowPartial } : undefined)
 		: assessConversation(input, model, authorize, signal, options.trace, options.stageReview);

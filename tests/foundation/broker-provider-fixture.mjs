@@ -1,0 +1,135 @@
+// Synthetic provider responses for the real telephone-to-app database workflow.
+export function brokerProviderFixture(system, prompt, phase) {
+	const goal = 'The caller is looking for a marketing collaborator.';
+	const topics = [
+		['Work', 'Marketing collaborator', 'T2', goal],
+		['Financing', 'Equity decision', 'T4', 'The caller will offer equity.']
+	];
+	if (prompt.includes('EXISTING TOPICS AND CURRENT STATEMENTS:'))
+		return {
+			operationalKnowledge: [],
+			areas: topics.map(([realm, title, id]) => ({
+				suggestedRealm: realm,
+				suggestedTopic: title,
+				relevantTurnIds: [id],
+				impact: 'SIGNIFICANT',
+				reason: title
+			}))
+		};
+	if (prompt.startsWith('SEMANTIC AREA:'))
+		return {
+			revisedUnderstanding: topics.find((t) => prompt.startsWith('SEMANTIC AREA: ' + t[0]))[3],
+			existingKnowledge: [],
+			newKnowledge: []
+		};
+	if (prompt.startsWith('CURRENT TOPIC UNDERSTANDINGS:')) {
+		const seeds = JSON.parse(prompt.split('\n\n')[0].split('\n').slice(1).join('\n'));
+		return {
+			validationContractVersion: '8.14.0',
+			semanticOverlapGroups: [],
+			topicAudits: seeds.map((s) => ({
+				targetKey: s.targetKey,
+				semanticConcepts: [s.topicName],
+				contaminationFlags: ['NONE'],
+				recommendedOperation: 'KEEP',
+				keepCoherent: true,
+				titleFitsCurrentState: true,
+				explanation: s.proposedUnderstanding,
+				meaningUnits: [
+					{
+						unitId: 'M1',
+						sourceExcerpt: s.proposedUnderstanding,
+						temporalRole: 'CURRENT',
+						purposeContext: s.proposedUnderstanding
+					}
+				]
+			})),
+			proposedTopics: seeds.map((s) => {
+				const [realm, topicName] = s.topicName.split(' / ');
+				const ref = s.targetKey + '#M1';
+				return {
+					realm,
+					topicName,
+					operation: 'KEEP',
+					targetKey: s.targetKey,
+					sourceTargetKeys: [s.targetKey],
+					temporalScope: 'CURRENT',
+					meaningUnitRefs: [ref],
+					primaryMeaningUnitRefs: [ref],
+					meaningChecks: [
+						{
+							meaningUnitRef: ref,
+							proposedMeaning: s.proposedUnderstanding,
+							fidelity: 'SAME_MEANING',
+							primaryHomeFit: 'PURPOSE_CONTEXT_FIT',
+							explanation: s.proposedUnderstanding
+						}
+					],
+					proposedUnderstanding: s.proposedUnderstanding,
+					reason: s.proposedUnderstanding
+				};
+			})
+		};
+	}
+	if (system.startsWith('You are reviewing ONE new')) {
+		const inventory = JSON.parse(prompt.match(/AUTHORITATIVE BASELINE[^\n]*\n([^\n]+)/)[1]);
+		return {
+			topicEffects: inventory.map((t) => ({
+				topicIdentityId: t.topicIdentityId,
+				effect: phase === 'initial' ? 'EXPANDED' : 'UNCHANGED',
+				relevantTurnIds: phase === 'initial' ? ['T3'] : []
+			})),
+			newTopics:
+				phase === 'dorian-quiet'
+					? []
+					: [
+							{
+								realm: 'Friendships',
+								topicName: 'Catch-up time',
+								temporalScope: 'CURRENT',
+								relevantTurnIds: ['T2'],
+								reason: 'New timing preference.'
+							}
+						]
+		};
+	}
+	if (system.startsWith('Revise ONE authoritative'))
+		return { revisedUnderstanding: goal + ' They prefer someone with documentary experience.' };
+	if (system.startsWith('Create ONE proposed'))
+		return { revisedUnderstanding: 'Prefers mornings for regular catch-ups.' };
+	if (prompt.includes('EDITABLE REFS:'))
+		return {
+			topicResults: [
+				{
+					ref: 'P1',
+					status: 'PASS',
+					reason: 'New collaborator preference.',
+					finalUnderstanding: goal + ' They prefer someone with documentary experience.'
+				},
+				{
+					ref: 'NEW:0',
+					status: 'PASS',
+					reason: 'Distinct timing preference.',
+					finalUnderstanding: 'Prefers mornings for regular catch-ups.'
+				}
+			]
+		};
+	const data = JSON.parse(prompt);
+	return {
+		unresolvedMentions: [],
+		retirements: [],
+		issues:
+			phase === 'dorian-mixed' && data.topics.length === 2
+				? [{ topicIndex: 1, detail: 'The owner has not decided about equity.' }]
+				: [],
+		meanings: data.topics.map((t, topicIndex) => ({
+			topicIndex,
+			kind: 'PREFERENCE',
+			basis: 'DIRECT_ACCOUNT',
+			uncertainty: null,
+			confidence: 'HIGH',
+			text: t.prose,
+			evidence: [{ turnId: t.turns[0], role: 'SUPPORTS', quote: null }]
+		}))
+	};
+}

@@ -243,7 +243,7 @@ export function importPersonConversation(
   return persistConversation(access, personId, capture, summary, { kind: 'HUMAN_AUTHORED' }, requestMac);
 }
 
-function parseConversationImport(input: z.input<typeof importFields>, dorian: boolean) {
+function parseConversationImport(input: z.input<typeof importFields>, dorian: boolean, speakerRoles?: ReadonlyMap<string, string>) {
 	const fields = importFields.safeParse(input);
 	if (!fields.success)
 		throw new InvalidConversationImport(
@@ -256,11 +256,14 @@ function parseConversationImport(input: z.input<typeof importFields>, dorian: bo
 	} catch {
 		throw new InvalidConversationImport('Enter a labelled transcript with up to 600 turns.');
 	}
-	// Only an explicit You label becomes self evidence. Other text is background.
+	// Only explicitly mapped participant turns or the existing You label become self evidence.
 	const turns = parsed.turns.map((turn) => {
 		const label = turn.speaker.toLowerCase();
-		if (label !== 'you' && label !== 'context' && !(dorian && label === 'dorian'))
+		const selectedRole = speakerRoles?.get(turn.speaker);
+		if (speakerRoles ? selectedRole !== 'OWNER' && selectedRole !== 'AGENT' :
+			label !== 'you' && label !== 'context' && !(dorian && label === 'dorian'))
 			throw new InvalidConversationImport(
+				speakerRoles ? 'Assign every speaker to User or Agent.' :
 				dorian ? 'Use You: for your words and Dorian: or Context: for Dorian’s words.' :
 				'Use You: for your words and Context: for any other speaker.'
 			);
@@ -269,12 +272,12 @@ function parseConversationImport(input: z.input<typeof importFields>, dorian: bo
 			throw new InvalidConversationImport('Every speaker label needs transcript text.');
 		return {
 			id: turn.id,
-			role: label === 'you' ? ('OWNER' as const) : (dorian ? 'AGENT' as const : 'UNRESOLVED' as const),
+			role: selectedRole === 'OWNER' || selectedRole === 'AGENT' ? selectedRole : label === 'you' ? ('OWNER' as const) : (dorian ? 'AGENT' as const : 'UNRESOLVED' as const),
 			text
 		};
 	});
 	if (!turns.some((turn) => turn.role === 'OWNER'))
-		throw new InvalidConversationImport('Include at least one turn beginning with You:.');
+		throw new InvalidConversationImport(speakerRoles ? 'Assign at least one speaker to User.' : 'Include at least one turn beginning with You:.');
 	const capture = parseCapture({
 		format: 'conversation-v1',
 		binding: { provider: 'OWNER_IMPORT', importId },
@@ -287,12 +290,12 @@ function parseConversationImport(input: z.input<typeof importFields>, dorian: bo
 
 // Imports use the signed-in operator’s own private self record. Save the source
 // and its queue entry together so a worker can never fetch it from ElevenLabs.
-export async function queueDorianTranscriptImport(locals: App.Locals, url: URL, input: z.input<typeof importFields>) {
+export async function queueDorianTranscriptImport(locals: App.Locals, url: URL, input: z.input<typeof importFields>, speakerRoles?: ReadonlyMap<string, string>) {
   const agentId = foundationDorianAgent();
   if (!agentId || !dorianAutomaticLuEnabled() || locals.env !== 'dev' ||
       locals.user?.role !== 'owner' || !foundationDorianAvailable(locals, url))
     throw new FoundationDenied();
-  const { capture, summary } = parseConversationImport(input, true);
+  const { capture, summary } = parseConversationImport(input, true, speakerRoles);
   const access = await resolveFoundationAccess(locals, 'SAVE_CONVERSATION');
   return withFoundationAccess(access, 'SAVE_CONVERSATION', async (tx) => {
     const [user, self] = await Promise.all([

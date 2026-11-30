@@ -383,7 +383,7 @@ The feature branch connects Broker's initial structural review and longitudinal 
 
 ### Dev Dorian transcript import
 
-The feature branch adds an import form under Operator tools → Dorian conversation reviews for signed-in Dev owners with automatic Dorian LU enabled. The form queues the pasted transcript against the signed-in owner's private Foundation self record, so eligible results update that account's LU. Use an owner test account for isolated runs. The worker runs the same Broker analysis as for a completed call. The review page shows processing status and saved results. No Prisma migration or new environment variable is required.
+The feature branch adds an import form under Operator tools → Dorian conversation reviews for signed-in Dev owners with automatic Dorian LU enabled. The form queues the pasted transcript against the signed-in owner's private Foundation self record, so eligible results update that account's LU. Use an owner test account for isolated runs. The worker runs the same Broker analysis as for a completed call. The review page shows processing status and saved results. The speaker-preview branch defaults the date and time to the current UTC minute and lets Dev operators confirm or correct the role of each pasted speaker label before queueing. No Prisma migration or new environment variable is required.
 
 ### Broker structural review on Foundation
 

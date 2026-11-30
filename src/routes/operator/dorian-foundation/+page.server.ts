@@ -12,7 +12,53 @@ import {
 } from '$lib/server/foundation/conversations';
 import { FoundationDenied } from '$lib/server/foundation/internal';
 import { FoundationConflict } from '$lib/server/foundation/evidenceRecords';
+import {
+	parseDatingTranscript,
+	transcriptTurnBody
+} from '$lib/server/datingTranscriptImportPolicy';
 import type { Actions, PageServerLoad } from './$types';
+
+function requireImport(locals: App.Locals, url: URL, request: Request) {
+	if (
+		locals.env !== 'dev' ||
+		locals.user?.role !== 'owner' ||
+		!foundationDorianAvailable(locals, url) ||
+		!dorianAutomaticLuEnabled()
+	)
+		throw error(404, 'Import unavailable.');
+	if (request.headers.get('origin') !== url.origin)
+		throw error(403, 'Submit from Dorian conversation reviews.');
+}
+
+function readDraft(fields: FormData) {
+	return {
+		importId: String(fields.get('importId') ?? ''),
+		summary: String(fields.get('summary') ?? ''),
+		utcTime: String(fields.get('utcTime') ?? ''),
+		transcript: String(fields.get('transcript') ?? '')
+	};
+}
+
+function readSpeakers(transcript: string, fields?: FormData) {
+	const { speakers, turns } = parseDatingTranscript(transcript);
+	return speakers.map((label, index) => {
+		const matching = turns.filter((t) => t.speaker === label);
+		const normalized = label.toLowerCase();
+		const role = fields
+			? String(fields.get('speaker_' + index) ?? '')
+			: /^(you|user|participant|caller)$/.test(normalized)
+				? 'OWNER'
+				: /^(dorian|agent|assistant|context)$/.test(normalized)
+					? 'AGENT'
+					: '';
+		return {
+			label,
+			role,
+			count: matching.length,
+			sample: transcriptTurnBody(matching[0]).slice(0, 240)
+		};
+	});
+}
 
 export const load: PageServerLoad = async ({ locals, url, setHeaders }) => {
 	if (!foundationDorianAvailable(locals, url) || locals.user?.role !== 'owner')
@@ -32,6 +78,7 @@ export const load: PageServerLoad = async ({ locals, url, setHeaders }) => {
 	});
 	return {
 		importId: locals.env === 'dev' && dorianAutomaticLuEnabled() ? randomUUID() : null,
+		defaultUtcTime: new Date().toISOString().slice(0, 16),
 		calls: calls.map(({ id, conversationId, createdAt, state, sourceId, phoneChannelId }) => ({
 			id,
 			at: createdAt.toISOString(),
@@ -47,42 +94,54 @@ export const load: PageServerLoad = async ({ locals, url, setHeaders }) => {
 };
 
 export const actions: Actions = {
+	preview: async ({ locals, url, request, setHeaders }) => {
+		requireImport(locals, url, request);
+		setHeaders({ 'cache-control': 'private, no-store' });
+		const draft = readDraft(await request.formData());
+		try {
+			return { draft, speakers: readSpeakers(draft.transcript), importError: null };
+		} catch (cause) {
+			return fail(400, { draft, speakers: null, importError: (cause as Error).message });
+		}
+	},
 	importTranscript: async ({ locals, url, request, setHeaders }) => {
-		if (
-			locals.env !== 'dev' ||
-			locals.user?.role !== 'owner' ||
-			!foundationDorianAvailable(locals, url) ||
-			!dorianAutomaticLuEnabled()
-		)
-			throw error(404, 'Import unavailable.');
-		if (request.headers.get('origin') !== url.origin)
-			throw error(403, 'Submit from Dorian conversation reviews.');
+		requireImport(locals, url, request);
 		setHeaders({ 'cache-control': 'private, no-store' });
 		const fields = await request.formData();
-		const draft = {
-			importId: String(fields.get('importId') ?? ''),
-			summary: String(fields.get('summary') ?? ''),
-			utcTime: String(fields.get('utcTime') ?? ''),
-			transcript: String(fields.get('transcript') ?? '')
-		};
+		const draft = readDraft(fields);
+		let speakers: ReturnType<typeof readSpeakers> | null = null;
+		if (fields.get('speakerPreview') === 'yes') {
+			try {
+				// Derive labels and their order from the submitted transcript again on the server.
+				speakers = readSpeakers(draft.transcript, fields);
+			} catch (cause) {
+				return fail(400, { draft, speakers, importError: (cause as Error).message });
+			}
+		}
 		let id;
 		try {
-			id = await queueDorianTranscriptImport(locals, url, {
-				importId: draft.importId,
-				summary: draft.summary,
-				occurredAt: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(draft.utcTime)
-					? draft.utcTime + ':00.000Z'
-					: '',
-				transcript: draft.transcript
-			});
+			id = await queueDorianTranscriptImport(
+				locals,
+				url,
+				{
+					importId: draft.importId,
+					summary: draft.summary,
+					occurredAt: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(draft.utcTime)
+						? draft.utcTime + ':00.000Z'
+						: '',
+					transcript: draft.transcript
+				},
+				speakers ? new Map(speakers.map((s) => [s.label, s.role])) : undefined
+			);
 		} catch (cause) {
 			if (cause instanceof InvalidConversationImport)
-				return fail(400, { importError: cause.message, draft });
+				return fail(400, { importError: cause.message, draft, speakers });
 			if (cause instanceof FoundationConflict)
 				return fail(409, {
 					importError:
 						'This form already queued a different transcript. Reload to start another import.',
-					draft
+					draft,
+					speakers
 				});
 			if (cause instanceof FoundationDenied)
 				throw error(404, 'Import unavailable for this account.');

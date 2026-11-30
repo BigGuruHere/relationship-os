@@ -30,6 +30,9 @@
   let copyStatus = '';
   const stageLabels = { decompose: 'Extraction', compose: 'Composition', audit: 'Audit' };
   $: stageReview = form?.stageReview ?? data.candidate?.stageReview ?? data.failedReview?.stageReview ?? appliedAnalysis ?? [];
+  // Put the validated Broker report before the individual model previews.
+  $: brokerSections = operator ? stageReview.filter(panel => panel.heading) : [];
+  $: previews = operator ? stageReview.filter(panel => !panel.heading) : stageReview;
   $: reviewFindings = form?.reviewFindings ?? data.failedReview?.reviewFindings ?? [];
   $: reviewMessage = form?.message ?? data.failedReview?.message;
 
@@ -85,7 +88,7 @@
 <section class="container" style="max-width: 48rem">
   <a href={back}>← Back to {operator ? 'Dorian reviews' : data.person.name}</a>
   <h1>Review for Living Understanding</h1>
-  <p>{operator ? "Private participant conversation. Review suggested updates before they are used in future calls." : "Your understanding reflects your perspective and stays private to you."}</p>
+  <p>{operator ? "Private participant conversation. Inspect the analysis, saved understanding and source evidence." : "Your understanding reflects your perspective and stays private to you."}</p>
   <details>
     <summary>{data.conversation.imported ? 'Imported transcript title' : 'Conversation summary'}</summary>
     <p class="text">{data.conversation.summary}</p>
@@ -115,11 +118,26 @@
       {/each}
     </details>
   {/if}
-  {#if data.enabled && stageReview.length}
+  {#if data.enabled && brokerSections.length}
+    <section aria-label="Broker review">
+      <h2>Living Understanding review</h2>
+      {#each brokerSections as section}
+        <details open={section.heading === 'Final proposed Living Understanding v1'}>
+          <summary>{section.heading}{section.attempt > 1 ? ' · Attempt ' + section.attempt : ''}</summary>
+          {#each section.items as item}
+            <article><h3>{item.title}</h3><p class="text">{item.text}</p></article>
+          {:else}
+            <p>{section.heading === 'Semantic overlap validation' ? 'No cross-topic overlap groups were identified.' : section.heading === 'New topics' ? 'No new topics were proposed.' : 'No items in this section.'}</p>
+          {/each}
+        </details>
+      {/each}
+    </section>
+  {/if}
+  {#if data.enabled && previews.length}
     <details>
       <summary>Analysis steps</summary>
       <p>Private previews from this run. Earlier attempts may contain rejected wording or citations.</p>
-      {#each stageReview as panel}
+      {#each previews as panel}
         <details>
           <summary>{stageLabels[panel.stage]} · Attempt {panel.attempt}{panel.reason ? ' · ' + label(panel.reason) : ''}</summary>
           {#each panel.items as item}

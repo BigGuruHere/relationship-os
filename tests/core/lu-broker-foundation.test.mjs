@@ -96,12 +96,39 @@ const discovery = {
 	operationalKnowledge: []
 };
 const writing = { revisedUnderstanding: first, existingKnowledge: [], newKnowledge: [] };
-test('a first call yields a grounded topic and a second call expands the same topic and retains earlier evidence', async () => {
+test('three calls create, expand and add distinct topics while preserving earlier evidence', async () => {
 	const initial = input('I enjoy creative work with other people.');
+	const panels = [];
 	const v1 = await assessBrokerConversation(
 		initial,
-		model([discovery, writing, review(), evidence(first)]),
-		allow
+		model([
+			discovery,
+			writing,
+			review(),
+			{
+				...evidence(first),
+				issues: [
+					{
+						topicIndex: 0,
+						kind: 'COVERAGE_OBSERVATION',
+						detail: 'Another project could be explored.'
+					}
+				]
+			}
+		]),
+		allow,
+		undefined,
+		panels
+	);
+	assert.ok(panels.some((p) => p.heading === 'Coverage observation'));
+	assert.ok(
+		panels
+			.find((p) => p.heading === 'Structural contamination audit')
+			.items[0].text.includes('Creative collaboration')
+	);
+	assert.equal(panels.find((p) => p.heading === 'Semantic overlap validation').items.length, 0);
+	assert.ok(
+		panels.find((p) => p.heading === 'Coverage check').items[0].text.includes('1 proposed')
 	);
 	const topic = v1.candidate.streams[0].topics[0];
 	assert.equal(topic.prose, first);
@@ -162,11 +189,48 @@ test('a first call yields a grounded topic and a second call expands the same to
 	assert.equal(expanded.prose, second);
 	assert.deepEqual(expanded.retainedMeaningVersionIds, ['meaning-v1']);
 	assert.equal(v2.candidate.meanings[0].evidence[0].sourceVersionId, 'second-call');
+
+	// A later source with an unrelated enduring area should leave the prior topic intact.
+	const third = input('I like repairing mechanical clocks on Saturdays.');
+	third.packet.baselines[0] = { ...next.packet.baselines[0], revisionId: 'revision-two' };
+	third.prior = [{ ...next.prior[0], prose: second }];
+	const clock = 'The participant enjoys repairing mechanical clocks on Saturdays.';
+	const v3 = await assessBrokerConversation(
+		third,
+		model([
+			{
+				topicEffects: [{ topicIdentityId: 'P1', effect: 'UNCHANGED' }],
+				newTopics: [
+					{
+						realm: 'Personal interests',
+						topicName: 'Mechanical clock repair',
+						reason: 'Distinct hobby.',
+						temporalScope: 'CURRENT',
+						relevantTurnIds: ['T1']
+					}
+				]
+			},
+			{ revisedUnderstanding: clock },
+			{
+				topicResults: [
+					{ ref: 'NEW:0', status: 'PASS', reason: 'Distinct hobby.', finalUnderstanding: clock }
+				]
+			},
+			evidence(clock)
+		]),
+		allow
+	);
+	assert.ok(v3.candidate.streams[0].topics.some((t) => t.effect === 'NEW' && t.prose === clock));
+	assert.ok(
+		v3.candidate.streams[0].topics.some(
+			(t) => t.effect === 'UNCHANGED' && t.topicId === 'topic-one'
+		)
+	);
 });
 test('unsupported final wording is held before candidate persistence', async () => {
 	const held = {
 		...evidence(first),
-		issues: [{ topicIndex: 0, detail: 'Unsupported interpretation.' }]
+		issues: [{ topicIndex: 0, kind: 'UNSUPPORTED_CLAIM', detail: 'Unsupported interpretation.' }]
 	};
 	await assert.rejects(
 		assessBrokerConversation(
@@ -175,5 +239,47 @@ test('unsupported final wording is held before candidate persistence', async () 
 			allow
 		),
 		(e) => e.reason === 'BROKER_EVIDENCE_REVIEW'
+	);
+});
+
+test('Broker discovery context reaches structural validation and the bounded repair', async () => {
+	// Capture actual outbound requests without a provider account or real participant data.
+	const requests = [];
+	const unit = {
+		kind: 'PREFERENCE',
+		certainty: 'DIRECT',
+		statement: first,
+		operationalReasons: ['RETRIEVAL'],
+		areaIndexes: [1],
+		evidenceTurnIds: ['T1']
+	};
+	const provider = model([
+		{ ...discovery, operationalKnowledge: [unit] },
+		writing,
+		{ ...review(), proposedTopics: [] },
+		review(),
+		evidence(first)
+	]);
+	const result = await assessBrokerConversation(
+		input('I enjoy creative work.'),
+		async (request) => {
+			requests.push(request);
+			return provider(request);
+		},
+		allow
+	);
+	const structural = requests.filter((r) =>
+		r.userPrompt.startsWith('CURRENT TOPIC UNDERSTANDINGS:')
+	);
+	assert.equal(structural.length, 2);
+	for (const request of structural) {
+		const line = request.userPrompt.match(/CURRENT OPERATIONAL KNOWLEDGE[^\n]*\n([^\n]+)/)[1];
+		assert.equal(JSON.parse(line)[0].statement, first);
+	}
+	assert.ok(
+		result.provenance.stageReview.some((p) => p.heading === 'Structural validation warnings')
+	);
+	assert.ok(
+		result.provenance.stageReview.some((p) => p.heading === 'Coverage check' && p.attempt === 2)
 	);
 });

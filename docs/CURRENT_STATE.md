@@ -384,3 +384,7 @@ The feature branch connects Broker's initial structural review and longitudinal 
 ### Dev Dorian transcript import
 
 The feature branch adds an import form under Operator tools → Dorian conversation reviews for signed-in Dev owners with automatic Dorian LU enabled. The form queues the pasted transcript against the signed-in owner's private Foundation self record, so eligible results update that account's LU. Use an owner test account for isolated runs. The worker runs the same Broker analysis as for a completed call. The review page shows processing status and saved results. No Prisma migration or new environment variable is required.
+
+### Broker structural review on Foundation
+
+On `feature/foundation-broker-parity`, Foundation passes Broker's validated operational knowledge into the first structural review and its bounded repair. Operator Tools displays the derived concepts, flags, meaning placement, overlap groups, proposed paragraphs, reasons and coverage. Follow-ups show existing topic effects, new topics and boundary decisions. The evidence adapter records a coverage observation without holding the revision solely for that observation. Factual grounding failures still hold the affected material. These diagnostic sections use the existing private review receipt lifetime. Saved LU revisions and evidence follow their existing history rules. Hosted transcript parity is pending.

@@ -16,7 +16,7 @@ import { aad, activeSubjects, dorianLuPerspectiveId, FoundationConflict, mac, sc
 import { segmentState } from './evidence';
 import { currentConversation } from './conversations';
 import { insertRelationship } from './subjects';
-import type { SelfTopicCheckpoint } from '../livingUnderstanding/selfTopicAssessment';
+import { isSelfTopicPromptVersion, type SelfTopicCheckpoint } from '../livingUnderstanding/selfTopicAssessment';
 import type {
 	AssessmentInput,
 	AssessmentProvenance,
@@ -640,22 +640,58 @@ export function approveLuCandidate(
 	rawSelection: ReviewSelection,
 	binding?: { personId: string; sourceId: string }
 ) {
-	const input = selectionSchema.parse(rawSelection);
-	if (access.dorian && (candidateId !== access.dorian.candidateId ||
+	if (access.dorian?.automaticApproval) throw new FoundationDenied();
+	return applyLuCandidate(access, candidateId, selectionSchema.parse(rawSelection), binding);
+}
+
+export function automaticallyApplyDorianLu(access: FoundationAccess, candidateId: string) {
+	const call = access.dorian;
+	const automatic = call?.automaticApproval;
+	// Only this lease's worker-generated self-topic candidate can be applied.
+	if (!automatic || !call.sourceId ||
+		candidateId !== assessmentId(access, call.sourceId, 'self-topics:' + automatic.runKey))
+		throw new FoundationDenied();
+	return applyLuCandidate(access, candidateId, null, { personId: call.subjectId, sourceId: call.sourceId });
+}
+
+export function readAppliedDorianAnalysis(access: FoundationAccess, sourceVersion: number) {
+	const call = access.dorian;
+	if (!call?.candidateId || !call.sourceId) throw new FoundationDenied();
+	return withFoundationAccess(access, 'STORE_LU_CANDIDATE', async (tx) => {
+		const row = await tx.foundationLuCandidate.findFirst({
+			where: { id: call.candidateId!, sourceId: call.sourceId!, sourceVersionNumber: sourceVersion,
+				epoch: access.epoch, expiresAt: { gt: new Date() } }
+		});
+		if (!row) return [];
+		const stored = JSON.parse(decrypt(row.proposalEnc, aad(access, candidateTable, 'proposalEnc', row.id)));
+		return stored.personId === call.subjectId
+			? (stored.assessment as AssessmentProvenance | undefined)?.stageReview ?? [] : [];
+	});
+}
+
+function applyLuCandidate(
+	access: FoundationAccess,
+	candidateId: string,
+	input: ReviewSelection | null,
+	binding?: { personId: string; sourceId: string }
+) {
+	const automatic = access.dorian?.automaticApproval;
+	if (access.dorian && ((!automatic && candidateId !== access.dorian.candidateId) ||
 		binding?.sourceId !== access.dorian.sourceId || binding?.personId !== access.dorian.subjectId))
 		throw new FoundationDenied();
-	const selectedKeys = input.selected.map(stableTopicKey).sort();
+	const requestedKeys = input?.selected.map(stableTopicKey).sort() ?? [];
+	const decision = input?.decision ?? 'APPROVE';
 	if (
-		new Set(selectedKeys).size !== selectedKeys.length ||
-		(input.decision === 'APPROVE') !== Boolean(selectedKeys.length)
+		input && (new Set(requestedKeys).size !== requestedKeys.length ||
+		(decision === 'APPROVE') !== Boolean(requestedKeys.length))
 	)
 		throw new FoundationDenied();
 	return withFoundationAccess(access, 'APPROVE_LU', async (tx) => {
-		const requestKeyMac = mac(access, 'lu-review-key', input.requestKey);
+		const requestKeyMac = mac(access, 'lu-review-key', input?.requestKey ?? 'dorian-worker:' + candidateId);
 		const requestMac = mac(
 			access,
 			'lu-review-request',
-			JSON.stringify([candidateId, input.decision, selectedKeys, ...(binding ? [binding] : [])])
+			JSON.stringify([candidateId, decision, requestedKeys, ...(binding ? [binding] : [])])
 		);
 		const replay = await tx.foundationLuApproval.findFirst({ where: { requestKeyMac } });
 		// Return only an opaque receipt after rechecking the current vault authority.
@@ -693,8 +729,13 @@ export function approveLuCandidate(
 			throw new FoundationConflict();
 		const candidate = parseCandidate(stored.proposal, packet);
 		const possible = changedTopics(candidate);
-		const keys = new Set(selectedKeys);
-		if (selectedKeys.some((key) => !possible.some((topic) => stableTopicKey(topic) === key)))
+		const provenance = stored.assessment as AssessmentProvenance | undefined;
+		if (automatic && (!provenance || !isSelfTopicPromptVersion(provenance.promptVersion) ||
+			provenance.ownerEdits?.length || !possible.length ||
+			possible.some((topic) => topic.subjectId !== access.dorian!.subjectId)))
+			throw new FoundationDenied();
+		const keys = new Set(automatic ? possible.map(stableTopicKey) : requestedKeys);
+		if (requestedKeys.some((key) => !possible.some((topic) => stableTopicKey(topic) === key)))
 			throw new FoundationDenied();
 		const isSelected = (s: Destination, t: TopicDraft) =>
 			keys.has(
@@ -716,13 +757,13 @@ export function approveLuCandidate(
 				selectionEnc: encrypt(
 					JSON.stringify({
 						actor: access.actorId,
-						method: access.dorian ? 'DORIAN_OPERATOR_REVIEW' : 'EXPLICIT_OWNER_REVIEW',
-						decision: input.decision,
+						method: automatic ? 'DORIAN_AUTOMATIC' : access.dorian ? 'DORIAN_OPERATOR_REVIEW' : 'EXPLICIT_OWNER_REVIEW',
+						decision,
 						topics: possible.map((topic) => ({
 							...topic,
 							disposition: keys.has(stableTopicKey(topic))
 								? 'APPROVED'
-								: input.decision === 'REJECT'
+								: decision === 'REJECT'
 									? 'REJECTED'
 									: 'DEFERRED'
 						}))
@@ -795,8 +836,10 @@ export function approveLuCandidate(
 		// Keep the queue disposition and authorised revision in the same transaction.
 		if (access.dorian) {
 			const changed = await tx.dorianFoundationCall.updateMany({
-				where: { id: access.dorian.id, state: 'READY', candidateId },
-				data: { state: 'REVIEWED' }
+				where: automatic
+					? { id: access.dorian.id, state: 'QUEUED', lease: automatic.lease, runKey: automatic.runKey }
+					: { id: access.dorian.id, state: 'READY', candidateId },
+				data: automatic ? { state: 'REVIEWED', candidateId, lease: null } : { state: 'REVIEWED' }
 			});
 			if (changed.count !== 1) throw new FoundationConflict();
 		}

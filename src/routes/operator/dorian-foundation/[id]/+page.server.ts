@@ -8,7 +8,7 @@ import { foundationDorianAvailable } from '$lib/server/foundation/dorianCallConf
 import { FoundationConflict } from '$lib/server/foundation/evidenceRecords';
 import { FoundationDenied } from '$lib/server/foundation/internal';
 import {
-	approveLuCandidate, readLatestLuFailedReview, readLuCandidateForReview, readPersonLuHistory, stableTopicKey
+	approveLuCandidate, readAppliedDorianAnalysis, readLatestLuFailedReview, readLuCandidateForReview, readPersonLuHistory, stableTopicKey
 } from '$lib/server/foundation/livingUnderstanding';
 import { proposalView, readKey } from '$lib/server/foundation/luReview';
 import { resolveDorianCallAccess } from '$lib/server/foundation/policy';
@@ -54,6 +54,8 @@ export const load: PageServerLoad = async ({ locals, url, params, setHeaders }) 
 		return {
 			kind: 'conversation' as const, person: { id: subjectId, name: 'Participant' }, conversation,
 			candidate, stale: call.state === 'READY' && !candidate, enabled: true,
+			appliedAnalysis: candidateId && call.state === 'REVIEWED'
+				? await readAppliedDorianAnalysis(store, conversation.sourceVersion) : undefined,
 			failedReview: failed && { ...failed, message: 'Analysis held this update for inspection.' },
 			history: await readPersonLuHistory(historyAccess, subjectId, historySelection),
 			historySelection, requestKey: randomUUID(), status: decision.safeParse(url.searchParams.get('status')).data,

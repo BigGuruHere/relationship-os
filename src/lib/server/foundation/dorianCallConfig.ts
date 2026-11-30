@@ -26,6 +26,7 @@ export function foundationDorianPhoneAgent() {
 }
 
 export const dorianPhoneFirstEnabled = () => process.env.RELISH_DORIAN_PHONE_FIRST === 'YES';
+export const dorianAutomaticLuEnabled = () => process.env.RELISH_FOUNDATION_DORIAN_AUTO_LU === 'YES';
 export const dorianUnverifiedPhoneGeneration = -1;
 
 export const dorianProcessingMessage = 'I’m still processing our last conversation. Please try again shortly.';

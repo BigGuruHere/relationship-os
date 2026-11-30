@@ -4,11 +4,11 @@ import { fetchElevenLabsConversation } from '$lib/server/integrations/elevenlabs
 import { capturedPeopleConversation } from '$lib/server/integrations/elevenlabs/peopleWebNote';
 import { AssessmentError, type AssessmentStagePanel } from '$lib/server/livingUnderstanding/semanticAssessment';
 import { readDorianRecentConversation, saveDorianSelfConversation } from './conversations';
-import { dorianConsentVersion, dorianProviderWindowMs, foundationDorianAgent } from './dorianCallConfig';
+import { dorianAutomaticLuEnabled, dorianConsentVersion, dorianProviderWindowMs, foundationDorianAgent } from './dorianCallConfig';
 import { FoundationConflict } from './evidenceRecords';
 import { FoundationDenied } from './internal';
 import { runFoundationConversationAssessment } from './luAssessment';
-import { readDorianContinuity } from './livingUnderstanding';
+import { automaticallyApplyDorianLu, readDorianContinuity } from './livingUnderstanding';
 import { foundationCallInitiation, type FoundationCallPurpose } from '../integrations/elevenlabs/foundationCallContext';
 import { readFoundationDorianScenarios } from '../integrations/elevenlabs/dorianControlPlane';
 import { foundationScenarioCopy } from '../integrations/elevenlabs/foundationScenarioCopy';
@@ -98,8 +98,14 @@ export async function processDorianFoundationCall(fetchConversation = fetchEleve
 			resolveDorianCallAccess(call.id, grant, 'STORE_LU_CANDIDATE')
 		]);
 		const stageReview: AssessmentStagePanel[] = [];
+		const automatic = dorianAutomaticLuEnabled();
 		const result = await runFoundationConversationAssessment(prepare, store, call.subjectId, sourceId,
-			call.runKey, { method: 'SELF_TOPICS', stageReview, failureReference: randomUUID() });
+			call.runKey, { method: 'SELF_TOPICS', stageReview, failureReference: randomUUID(), allowPartial: automatic });
+		if (automatic && result.outcome === 'READY') {
+			const approval = await resolveDorianCallAccess(call.id, grant, 'APPROVE_LU');
+			await automaticallyApplyDorianLu(approval, result.candidateId);
+			return true;
+		}
 		await prisma.dorianFoundationCall.updateMany({
 			where, data: { state: result.outcome === 'READY' ? 'READY' : 'NO_CHANGE', candidateId: result.candidateId, lease: null }
 		});
@@ -137,7 +143,7 @@ export async function prepareDorianCall(id: string, purpose?: FoundationCallPurp
 	const access = await resolveDorianCallAccess(id, { kind: 'launch' }, 'READ_LU');
 	const topics = await readDorianContinuity(access);
 	const recent = await readDorianRecentConversation(
-		await resolveDorianCallAccess(id, { kind: 'launch' }, 'READ_CONVERSATION'));
+		await resolveDorianCallAccess(id, { kind: 'launch' }, 'READ_CONVERSATION'), !dorianAutomaticLuEnabled());
 	const profile = await prisma.profile.findFirst({
 		where: { userId: access.ownerUserId, isDefault: true },
 		select: { displayName: true }, orderBy: { id: 'asc' }

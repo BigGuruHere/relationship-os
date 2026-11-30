@@ -494,6 +494,30 @@ test('unsupported owner pronouns and omitted detail are repaired together withou
 	assert.equal(input.packet.text.slice(evidence.start, evidence.end), thirdPartyQuote);
 });
 
+test('partial save requires complete local findings and a passing audit of dependent topics', async () => {
+	for (const scoped of [false, true]) {
+		const input = fixture();
+		const { model, calls } = modelFor(input, {
+			change({ request, data, output }) {
+				if (request.stage !== 'audit') return;
+				output.issues = ['LOST_QUALIFICATION'];
+				if (data.heldDrafts) {
+					assert.deepEqual(data.draft.map((topic) => topic.topicRef), ['A1']);
+					assert.match(request.systemPrompt, /dependencies on, disputed claims shared with/);
+					output.findings = ['A1 also depends on the disputed claim in A2.'];
+				} else if (scoped) {
+					output.topicHolds = [{ issue: 'LOST_QUALIFICATION', topics: ['A2'] }];
+				}
+			}
+		});
+		await assert.rejects(
+			assessSelfTopics(input, model, allow, undefined, undefined, [], { save() {}, allowPartial: true }),
+			(error) => error.reason === 'LOST_QUALIFICATION'
+		);
+		assert.equal(calls.some((call) => call.data.heldDrafts), scoped);
+	}
+});
+
 test('unknown, incomplete, and out-of-scope audit plans leave the draft held', async () => {
 	for (const { issues, target } of [
 		{ issues: ['UNSUPPORTED_PROSE'], target: 'A3' },

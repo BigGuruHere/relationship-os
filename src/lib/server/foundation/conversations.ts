@@ -515,7 +515,7 @@ export function reviseConversationSource(
 
 // A bounded conversational recap is separate from approved LU. No agent speech,
 // pending candidate prose or rejected analysis is projected into this context.
-export function readDorianRecentConversation(access: FoundationAccess) {
+export function readDorianRecentConversation(access: FoundationAccess, includeExcerpts: boolean) {
 	if (!access.dorian) throw new FoundationDenied();
 	return withFoundationAccess(access, 'READ_CONVERSATION', async (tx) => {
 		const current = await tx.dorianFoundationCall.findUniqueOrThrow({ where: { id: access.dorian!.id } });
@@ -535,9 +535,10 @@ export function readDorianRecentConversation(access: FoundationAccess) {
 				access.dorian!.subjectId, call.sourceId!);
 			if (version.processingAdmission !== 'PRIVATE_ANALYSIS' || capture.completeness !== 'COMPLETE') continue;
 			return { returning: true, lastCallAt: (version.occurredAt ?? version.createdAt).toISOString(),
-				lastCallSummary: 'Participant excerpts from the last saved call (partial recap, not approved LU):\n' +
+				// With automatic LU, raw excerpts could bypass the audit of held material.
+				lastCallSummary: includeExcerpts ? 'Participant excerpts from the last saved call (partial recap, not approved LU):\n' +
 					capture.turns.filter(turn => turn.role === 'OWNER').slice(-6)
-						.map(turn => turn.id + ': ' + turn.text.slice(0, 400)).join('\n').slice(0, 1600) };
+						.map(turn => turn.id + ': ' + turn.text.slice(0, 400)).join('\n').slice(0, 1600) : '' };
 		}
 		return { returning: false, lastCallAt: '', lastCallSummary: '' };
 	});

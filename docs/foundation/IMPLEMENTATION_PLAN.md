@@ -218,6 +218,14 @@ See [workflow restoration](LUR5_WORKFLOW_RESTORATION.md) for reuse decisions, te
 
 Implemented on `feature/dorian-home-and-shared-terms`. Browser and voice reuse current policy acceptance for the same account. Isolated checks exercise reuse in both directions, a later browser session, account separation, stale terms, and cross-origin rejection. The legacy inbound phone path uses provisional caller identities. Hosted browser and QR signup acceptance remain pending. Revert the application changes to roll back. No migration, cohort change or deployment accompanies this stage. See [browser continuity](DORIAN_BROWSER_CONTINUITY.md).
 
+### Dorian automatic LU saving
+
+Implemented on `feature/dorian-automatic-lu` from Development `65d515c5`. The existing worker applies independently audited self-topic candidates with the existing revision transaction. A claim tied to a held topic must pass a separate audit of the retained draft and its dependencies before it can enter continuity. The operator can inspect the saved revision, source evidence and analysis panels.
+
+- **Acceptance** requires a completed phone or browser call to contribute an evidence-linked detail to next-call context without an approval click. Exercise a mixed call with a separate unsupported claim and inspect both startup context fields. Confirm that a no-change call finishes without a new revision.
+- **Rollout** uses `RELISH_FOUNDATION_DORIAN_AUTO_LU=YES` on hosted DEV after review and merge. The flag enables saving and uses audited LU with last-call date and returning status. Hosted model and caller verification are pending.
+- **Migration and rollback** require no Prisma migration. Removing the flag restores the prior approval and recap flow. Saved revisions remain in history.
+
 ### LUR-5 Foundation startup context
 
 Implemented on `feature/dorian-foundation-call-context`: connect existing SDK initiation to approved Foundation LU and a bounded, separately labelled last-call recap. Preserve legacy engines and provenance. No new migration; rollback the app adapter while retaining stored calls. DEV-only cohort unchanged; no merge/deployment or live agent configuration claimed. See DORIAN_BROWSER_CONTINUITY.md for provider setup and acceptance. Validation results are recorded in the PR.

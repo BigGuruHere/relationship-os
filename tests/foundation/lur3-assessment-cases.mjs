@@ -84,6 +84,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 	const previousFetch = globalThis.fetch;
 	const env = ['DATING_REVISION_MODEL', 'OPENAI_API_KEY', 'RELISH_FOUNDATION_LU_REVIEW', 'APP_ORIGIN_DEV',
 		'RELISH_FOUNDATION_DORIAN', 'RELISH_FOUNDATION_DORIAN_AGENT_ID', 'RELISH_FOUNDATION_DORIAN_TOOL_SECRET',
+		'RELISH_FOUNDATION_DORIAN_AUTO_LU',
 		'ELEVENLABS_API_KEY', 'APP_ORIGIN', 'RELISH_LEGAL_DOCUMENTS_PUBLISHED',
 		'RELISH_PILOT_TERMS_VERSION', 'RELISH_PILOT_CONVERSATIONAL_TERMS', 'RELISH_FOUNDATION_DORIAN_PHONE_AGENT_ID',
 		'DORIAN_PHONE_POLICY_VERSION',
@@ -92,6 +93,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		'RELISH_DEV_FOUNDATION_PILOT_TARGET', 'TELNYX_API_KEY', 'RELISH_DORIAN_SMS_NUMBER', 'TELEPHONY_DEFAULT_COUNTRY',
 		'LOGIN_THROTTLE_SECRET', 'SESSION_COOKIE_SECRET', 'SESSION_DAYS'];
 	const previousEnv = Object.fromEntries(env.map((key) => [key, process.env[key]]));
+	delete process.env.RELISH_FOUNDATION_DORIAN_AUTO_LU;
 	let phase = 'initial';
 	let beforeResponse;
 	let rejectEdit = false;
@@ -120,10 +122,25 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
             output = { areas: [{ existingTopicId: topicRef, suggestedRealm: 'Friendships',
                 suggestedTopic: 'Catch-up time', impact: 'SIGNIFICANT', reason: "The owner's preferred timing for social contact.", relevantTurnIds: [data.source.turns.find(t=>t.role==='OWNER').id] }],
                 exclusions: data.source.turns.filter(t=>t.role==='OWNER').slice(1).map(t=>({turnId:t.id,reason:'NO_DURABLE_MEANING'})), unresolvedMentions: [] };
+            if (phase === 'dorian-mixed') {
+                const [goal, equity] = data.source.turns.filter(turn => turn.role === 'OWNER');
+                output.areas = [
+                    { existingTopicId: '', suggestedRealm: 'Work', suggestedTopic: 'Marketing collaborator',
+                        impact: 'SIGNIFICANT', reason: 'The caller has a current collaborator goal.', relevantTurnIds: [goal.id] },
+                    { existingTopicId: '', suggestedRealm: 'Financing', suggestedTopic: 'Equity decision',
+                        impact: 'SIGNIFICANT', reason: 'The caller is weighing an equity decision.', relevantTurnIds: [equity.id] }
+                ];
+                output.exclusions = [];
+            }
+            if (phase === 'dorian-quiet') {
+                output.areas = [];
+                output.exclusions = data.source.turns.filter(turn => turn.role === 'OWNER')
+                    .map(turn => ({ turnId: turn.id, reason: 'CONVERSATIONAL' }));
+            }
             if (data.prior.length) output.topicEffects = data.prior.map(p => ({
-                existingTopicId: p.existingTopicId, effect: p === existing ? 'QUALIFIED' : 'UNCHANGED',
+                existingTopicId: p.existingTopicId, effect: p === existing && output.areas.length ? 'QUALIFIED' : 'UNCHANGED',
                 reason: 'The source qualifies the timing preference.',
-                relevantTurnIds: p === existing ? output.areas[0].relevantTurnIds : []
+                relevantTurnIds: p === existing ? output.areas[0]?.relevantTurnIds ?? [] : []
             }));
         } else if (data.area) {
             const ownerTurn = data.turns.find(turn => turn.role === 'OWNER');
@@ -134,6 +151,13 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
                     text: exactQuote, kind: 'PREFERENCE', basis: 'DIRECT_ACCOUNT',
                     uncertainty: null, confidence: 'HIGH', evidence: [{turnId:ownerTurn.id,quote:exactQuote,role:'SUPPORTS'}]
                 }] };
+            if (phase === 'dorian-mixed') {
+                output.prose = data.area.title === 'Marketing collaborator'
+                    ? 'The caller is looking for a marketing collaborator.'
+                    : 'The caller will offer equity.';
+                output.meanings[0].text = output.prose;
+                output.meanings[0].evidence[0].quote = ownerTurn.text;
+            }
             if (data.auditRepair?.findings.some((finding) => finding.newFinding)) {
                 output.prose = 'Now prefers morning catch-ups on weekends.';
             }
@@ -161,6 +185,20 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
                 ? { issues: ['UNSUPPORTED_PROSE'], findings: ['The wording overstates the timing preference.'],
                     topicRepairs: [{issue:'UNSUPPORTED_PROSE', editTopics:['A1'], instruction:'Keep the prior morning preference and qualify it with weekends.'}] }
                 : { issues: [], findings: [] };
+            if (phase === 'dorian-mixed') {
+                if (data.heldDrafts) {
+                    assert.deepEqual(data.heldDrafts.map(item => item.topicRef), ['A2']);
+                    assert.deepEqual(data.draft.map(item => item.title), ['Marketing collaborator']);
+                    assert.equal(data.meanings.length, 1);
+                } else {
+                    output = {
+                        issues: ['LOST_QUALIFICATION'], findings: ['A2 converts an open question into a decision.'],
+                        topicRepairs: [{ issue: 'LOST_QUALIFICATION', editTopics: ['A2'],
+                            instruction: 'Keep the equity decision open.' }],
+                        topicHolds: [{ issue: 'LOST_QUALIFICATION', topics: ['A2'] }]
+                    };
+                }
+            }
         } else if (stage === 'decompose') {
 			const [agent, answer, ...additional] = data.source.turns;
 			assert.equal(agent.role, 'AGENT');
@@ -946,29 +984,37 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		}]);
 		assert.equal((await startTelephone('conv_phone_first_busy')).mode, 'PROCESSING_ONLY');
 		await makeCallDue(phoneVars.conversation_id);
-		phase = 'initial';
+		process.env.RELISH_FOUNDATION_DORIAN_AUTO_LU = 'YES';
+		phase = 'dorian-mixed';
+		const collaboratorQuote = 'I am looking for a marketing collaborator.';
 		assert.equal(await processDorianFoundationCall(async () => ({
 			conversation_id: phoneVars.conversation_id, agent_id: 'synthetic-phone-agent', status: 'done',
-			transcript: [{ role: 'agent', message: 'When works for you?' }, { role: 'user', message: 'Mornings are best for me.' }]
+			transcript: [{ role: 'agent', message: 'What are you working on?' },
+				{ role: 'user', message: collaboratorQuote }, { role: 'agent', message: 'Have you decided how to compensate them?' },
+				{ role: 'user', message: 'I am still considering whether to offer equity.' }]
 		})), true);
 		const firstAnalysed = (await db.query('SELECT * FROM "DorianFoundationCall" WHERE id=$1', [phoneRow.id])).rows[0];
-		assert.equal(firstAnalysed.state, 'READY');
+		assert.equal(firstAnalysed.state, 'REVIEWED');
+		assert.equal(firstAnalysed.lease, null);
 		const telephoneReview = {
 			locals: owner, params: { id: phoneRow.id }, setHeaders() {},
 			url: new URL('/operator/dorian-foundation/' + phoneRow.id + '?candidate=' + firstAnalysed.candidateId, origin)
 		};
 		const firstReview = await operator.load(telephoneReview);
-		const firstTopic = firstReview.candidate.groups[0].topics[0];
-		assert.equal(firstTopic.meanings[0].evidence[0].quote, 'Mornings are best for me.');
-		await redirectTo(operator.actions.decide({ ...telephoneReview, request: new Request(telephoneReview.url, {
-			method: 'POST', headers: { origin }, body: new URLSearchParams({ decision: 'APPROVE', selected: firstTopic.key })
-		}) }));
+		assert.equal(firstReview.candidate, null);
+		assert.equal(firstReview.history[0].revision, 1);
+		assert.ok(firstReview.appliedAnalysis.some(panel => panel.reason === 'PARTIAL_REVIEW'));
+		assert.deepEqual(firstReview.history[0].topics.map(topic => topic.title), ['Marketing collaborator']);
+		telephoneReview.url.searchParams.set('evidence', firstReview.history[0].topics[0].versionId);
+		const withEvidence = await operator.load(telephoneReview);
+		assert.equal(withEvidence.history[0].topics[0].evidence[0].quote, collaboratorQuote);
 		const returningPhone = await startTelephone('conv_phone_first_return');
 		assert.equal(returningPhone.payload.dynamic_variables.terms_agreed, true);
 		assert.equal(returningPhone.payload.conversation_config_override.agent.first_message, 'Welcome back from the console.');
 		assert.match(returningPhone.payload.dynamic_variables.call_instruction, /^Keep the return call relaxed\./);
-		assert.match(returningPhone.payload.dynamic_variables.living_understanding, /Prefers mornings/);
-		assert.match(returningPhone.payload.dynamic_variables.last_call_summary, /Mornings are best/);
+		assert.match(returningPhone.payload.dynamic_variables.living_understanding, /looking for a marketing collaborator/);
+		assert.doesNotMatch(JSON.stringify(returningPhone.payload.dynamic_variables), /equity/i);
+		assert.equal(returningPhone.payload.dynamic_variables.last_call_summary, '');
 
 		process.env.RELISH_EXCHANGE_TEST_PHONES = mobile;
 		const signupUrl = new URL('https://dev.relish.live/auth/register/phone');
@@ -995,15 +1041,41 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.equal((await db.query('SELECT "userId" FROM "Session" WHERE "userId"=$1', [phoneOwner])).rows.length, 1);
 		assert.equal((await signupAction('activate', { ...credentials, code })).status, 400);
 		await db.query(`UPDATE "DorianFoundationCall" SET state='INCOMPLETE' WHERE "conversationId"=$1`, ['conv_phone_first_return']);
-		const activatedParticipant = { ...participant, user: { id: phoneOwner } };
+		const activatedParticipant = { ...participant, sessionId: 'phone-owner-browser-session', user: { id: phoneOwner } };
 		assert.equal((await termsState(activatedParticipant)).accepted, false);
 		assert.equal((await launch('phone-policy-only', activatedParticipant)).response.status, 400);
 		const appContinuation = await launch('phone-activated', activatedParticipant, '1');
 		assert.equal(appContinuation.response.initiation.dynamicVariables.terms_agreed, true);
-		assert.match(appContinuation.response.initiation.dynamicVariables.living_understanding, /Prefers mornings/);
-		assert.match(appContinuation.response.initiation.dynamicVariables.last_call_summary, /Mornings are best/);
-
-
+		assert.match(appContinuation.response.initiation.dynamicVariables.living_understanding, /looking for a marketing collaborator/);
+		assert.doesNotMatch(JSON.stringify(appContinuation.response.initiation.dynamicVariables), /equity/i);
+		assert.equal(appContinuation.response.initiation.dynamicVariables.last_call_summary, '');
+		phase = 'initial';
+		await makeCallDue(appContinuation.conversationId);
+		assert.equal(await processDorianFoundationCall(async () => ({
+			conversation_id: appContinuation.conversationId, agent_id: 'synthetic-agent', status: 'done',
+			transcript: [{ role: 'agent', message: 'When do you like to catch up?' },
+				{ role: 'user', message: 'Mornings are best for me.' }]
+		})), true);
+		const appRow = (await db.query('SELECT id, state, failures FROM "DorianFoundationCall" WHERE "conversationId"=$1',
+			[appContinuation.conversationId])).rows[0];
+		assert.equal(appRow.state, 'REVIEWED', JSON.stringify(appRow));
+		const appRecall = await launch('automatic-app-recall', activatedParticipant);
+		assert.ok(appRecall.response.initiation);
+		const context = appRecall.response.initiation.dynamicVariables;
+		assert.match(context.living_understanding, /Prefers mornings/);
+		assert.match(context.living_understanding, /looking for a marketing collaborator/);
+		assert.equal(context.last_call_summary, '');
+		const revisionsBeforeQuiet = await count('FoundationLuRevision');
+		phase = 'dorian-quiet';
+		await makeCallDue(appRecall.conversationId);
+		assert.equal(await processDorianFoundationCall(async () => ({
+			conversation_id: appRecall.conversationId, agent_id: 'synthetic-agent', status: 'done',
+			transcript: [{ role: 'agent', message: 'Hello.' }, { role: 'user', message: 'Hello.' }]
+		})), true);
+		const quietRow = (await db.query('SELECT state FROM "DorianFoundationCall" WHERE "conversationId"=$1',
+			[appRecall.conversationId])).rows[0];
+		assert.equal(quietRow.state, 'NO_CHANGE');
+		assert.equal(await count('FoundationLuRevision'), revisionsBeforeQuiet);
 
 	} finally {
 		await browser?.close();

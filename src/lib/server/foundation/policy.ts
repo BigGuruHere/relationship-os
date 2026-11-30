@@ -5,12 +5,13 @@ import { error } from '@sveltejs/kit';
 import { buildScopedMacToken } from '$lib/crypto';
 import { verifyContactCaptureToken } from '$lib/server/core/contactCaptureToken';
 import { lockFoundationAccount } from './provisioning';
-import { dorianConsentVersion, dorianProviderWindowMs, foundationDorianAgent, foundationDorianPhoneAgent } from './dorianCallConfig';
+import { dorianAutomaticLuEnabled, dorianConsentVersion, dorianProviderWindowMs, foundationDorianAgent, foundationDorianPhoneAgent } from './dorianCallConfig';
 
 type DorianGrant = { kind: 'worker'; lease: string } | { kind: 'operator'; actorId: string } | { kind: 'launch' };
-type DorianBinding = { id: string; subjectId: string; sourceId: string | null; candidateId: string | null; conversationId: string; agentId: string; telephone: boolean };
+type DorianBinding = { id: string; subjectId: string; sourceId: string | null; candidateId: string | null; conversationId: string; agentId: string; telephone: boolean;
+	automaticApproval?: { lease: string; runKey: string } };
 const dorianOperations = {
-	worker: ['SAVE_CONVERSATION', 'PREPARE_LU', 'STORE_LU_CANDIDATE'],
+	worker: ['SAVE_CONVERSATION', 'PREPARE_LU', 'STORE_LU_CANDIDATE', 'APPROVE_LU'],
 	operator: ['READ_CONVERSATION', 'STORE_LU_CANDIDATE', 'APPROVE_LU', 'READ_LU'],
 	launch: ['READ_LU', 'READ_CONVERSATION']
 } satisfies Record<DorianGrant['kind'], FoundationOperation[]>;
@@ -79,6 +80,8 @@ async function checkDorianGrant(tx: AppTransactionClient, id: string, ownerUserI
 export async function resolveDorianCallAccess(id: string, grant: DorianGrant, operation: FoundationOperation) {
 	const allowed: FoundationOperation[] = dorianOperations[grant.kind];
 	if (!allowed.includes(operation)) throw new FoundationDenied();
+	const automatic = grant.kind === 'worker' && operation === 'APPROVE_LU';
+	if (automatic && !dorianAutomaticLuEnabled()) throw new FoundationDenied();
 	const target = await prisma.dorianFoundationCall.findUnique({ where: { id }, select: { ownerUserId: true } });
 	if (!target) throw new FoundationDenied();
 	const { ownerUserId } = target;
@@ -90,7 +93,8 @@ export async function resolveDorianCallAccess(id: string, grant: DorianGrant, op
 				...root, ownerUserId, operation, purpose: purposeFor(operation),
 				actorId: grant.kind === 'operator' ? grant.actorId : 'DORIAN_FOUNDATION_SERVICE',
 				dorian: Object.freeze({ id, subjectId: call.subjectId, sourceId: call.sourceId, candidateId: call.candidateId,
-					conversationId: call.conversationId, agentId: call.agentId, telephone: Boolean(call.phoneChannelId) })
+					conversationId: call.conversationId, agentId: call.agentId, telephone: Boolean(call.phoneChannelId),
+					...(automatic ? { automaticApproval: Object.freeze({ lease: grant.lease, runKey: call.runKey }) } : {}) })
 			});
 			issued.set(access, { prepared: false, grant: Object.freeze({ ...grant }) });
 			return access;
@@ -226,6 +230,9 @@ export async function withFoundationAccess<T>(
 				if (record.grant && access.dorian) {
 					const current = await checkDorianGrant(tx, access.dorian.id, access.ownerUserId, root, record.grant);
 					if (current.sourceId !== access.dorian.sourceId || current.candidateId !== access.dorian.candidateId)
+						throw new FoundationDenied();
+					if (access.dorian.automaticApproval &&
+						(!dorianAutomaticLuEnabled() || current.runKey !== access.dorian.automaticApproval.runKey))
 						throw new FoundationDenied();
 				}
 				return runFoundationBoundary(

@@ -80,7 +80,7 @@ export async function assessFoundationConversation(
 	personId: string,
 	sourceId: string,
 	requestKey: string,
-	options: { signal?: AbortSignal; sourceVersionId?: string; trace?: AssessmentTrace; stageReview?: AssessmentStagePanel[]; failureReference?: string; method?: 'SELF_TOPICS' } = {}
+	options: { signal?: AbortSignal; sourceVersionId?: string; trace?: AssessmentTrace; stageReview?: AssessmentStagePanel[]; failureReference?: string; method?: 'SELF_TOPICS'; allowPartial?: boolean } = {}
 ) {
 	const prepare = await resolveFoundationAccess(locals, 'PREPARE_LU');
 	const store = await resolveFoundationAccess(locals, 'STORE_LU_CANDIDATE');
@@ -118,7 +118,7 @@ export async function runFoundationConversationAssessment(
 	const authorize = () => verifyLuAssessment(prepare, personId, input);
 	const assessment = selfTopics
 		? assessSelfTopics(input, model, authorize, signal, options.trace, options.stageReview,
-			store.dorian ? { checkpoint, save: (value) => { structuralCheckpoint = value; } } : undefined)
+			store.dorian ? { checkpoint, save: (value) => { structuralCheckpoint = value; }, allowPartial: options.allowPartial } : undefined)
 		: assessConversation(input, model, authorize, signal, options.trace, options.stageReview);
 	const result = await assessment.catch(async (cause: unknown) => {
 		if (cause instanceof AssessmentError && options.stageReview?.length) {

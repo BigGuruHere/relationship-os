@@ -1100,7 +1100,20 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
     await assert.rejects(importRoute.actions.importTranscript({...submitImport(),locals:owner}),status(404));
     await assert.rejects(importRoute.actions.importTranscript({...submitImport(),locals:{...participant,env:'dev'}}),status(404));
     // The preview suggests the familiar label and leaves the custom label for the operator.
-    const preview = await importRoute.actions.preview(submitImport());
+    // Native form posts share one setHeaders function between the action and the page load.
+    const responseHeaders = new Headers();
+    const requestEvent = {
+      ...submitImport(),
+      setHeaders(headers) {
+        for (const [name, value] of Object.entries(headers)) {
+          assert.equal(responseHeaders.has(name), false, 'Response header already set: ' + name);
+          responseHeaders.set(name, value);
+        }
+      }
+    };
+    const preview = await importRoute.actions.preview(requestEvent);
+    await importRoute.load(requestEvent);
+    assert.equal(responseHeaders.get('cache-control'), 'private, no-store');
     assert.deepEqual(preview.speakers.map(({ label, role, count }) => [label, role, count]),
       [['User','OWNER',1],['Alex','',1]]);
     const mapping = { speakerPreview:'yes', speaker_0:'AGENT', speaker_1:'OWNER' };

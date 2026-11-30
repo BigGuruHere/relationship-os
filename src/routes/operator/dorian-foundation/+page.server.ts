@@ -60,6 +60,7 @@ function readSpeakers(transcript: string, fields?: FormData) {
 	});
 }
 
+// Native form posts render this page again. Set the private response header here once.
 export const load: PageServerLoad = async ({ locals, url, setHeaders }) => {
 	if (!foundationDorianAvailable(locals, url) || locals.user?.role !== 'owner')
 		throw error(404, 'Review unavailable.');
@@ -94,9 +95,8 @@ export const load: PageServerLoad = async ({ locals, url, setHeaders }) => {
 };
 
 export const actions: Actions = {
-	preview: async ({ locals, url, request, setHeaders }) => {
+	preview: async ({ locals, url, request }) => {
 		requireImport(locals, url, request);
-		setHeaders({ 'cache-control': 'private, no-store' });
 		const draft = readDraft(await request.formData());
 		try {
 			return { draft, speakers: readSpeakers(draft.transcript), importError: null };
@@ -104,9 +104,8 @@ export const actions: Actions = {
 			return fail(400, { draft, speakers: null, importError: (cause as Error).message });
 		}
 	},
-	importTranscript: async ({ locals, url, request, setHeaders }) => {
+	importTranscript: async ({ locals, url, request }) => {
 		requireImport(locals, url, request);
-		setHeaders({ 'cache-control': 'private, no-store' });
 		const fields = await request.formData();
 		const draft = readDraft(fields);
 		let speakers: ReturnType<typeof readSpeakers> | null = null;

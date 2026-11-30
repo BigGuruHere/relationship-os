@@ -4,8 +4,9 @@ import { z } from 'zod';
 import { decrypt, encrypt } from '$lib/crypto';
 import type { AppTransactionClient } from '$lib/db';
 import { FoundationDenied } from './internal';
-import { withFoundationAccess, type FoundationAccess } from './policy';
+import { resolveFoundationAccess, withFoundationAccess, type FoundationAccess } from './policy';
 import { aad, FoundationConflict, lineage, mac, scope } from './evidenceRecords';
+import { dorianAutomaticLuEnabled, dorianConsentVersion, dorianImportPrefix, foundationDorianAvailable, foundationDorianAgent } from './dorianCallConfig';
 import { parseDatingTranscript, transcriptTurnBody } from '../datingTranscriptImportPolicy';
 
 const turnSchema = z.strictObject({
@@ -237,6 +238,12 @@ export function importPersonConversation(
 	personId: string,
 	input: z.input<typeof importFields>
 ) {
+  const { capture, summary } = parseConversationImport(input, false);
+  const requestMac = mac(access, 'conversation-owner-import', JSON.stringify([capture, personId, summary]));
+  return persistConversation(access, personId, capture, summary, { kind: 'HUMAN_AUTHORED' }, requestMac);
+}
+
+function parseConversationImport(input: z.input<typeof importFields>, dorian: boolean) {
 	const fields = importFields.safeParse(input);
 	if (!fields.success)
 		throw new InvalidConversationImport(
@@ -252,8 +259,9 @@ export function importPersonConversation(
 	// Only an explicit You label becomes self evidence. Other text is background.
 	const turns = parsed.turns.map((turn) => {
 		const label = turn.speaker.toLowerCase();
-		if (label !== 'you' && label !== 'context')
+		if (label !== 'you' && label !== 'context' && !(dorian && label === 'dorian'))
 			throw new InvalidConversationImport(
+				dorian ? 'Use You: for your words and Dorian: or Context: for Dorian’s words.' :
 				'Use You: for your words and Context: for any other speaker.'
 			);
 		const text = transcriptTurnBody(turn);
@@ -261,7 +269,7 @@ export function importPersonConversation(
 			throw new InvalidConversationImport('Every speaker label needs transcript text.');
 		return {
 			id: turn.id,
-			role: label === 'you' ? ('OWNER' as const) : ('UNRESOLVED' as const),
+			role: label === 'you' ? ('OWNER' as const) : (dorian ? 'AGENT' as const : 'UNRESOLVED' as const),
 			text
 		};
 	});
@@ -274,19 +282,43 @@ export function importPersonConversation(
 		completeness: 'COMPLETE',
 		turns
 	});
-	const requestMac = mac(
-		access,
-		'conversation-owner-import',
-		JSON.stringify([capture, personId, summary])
-	);
-	return persistConversation(
-		access,
-		personId,
-		capture,
-		summary,
-		{ kind: 'HUMAN_AUTHORED' },
-		requestMac
-	);
+  return { capture, summary };
+}
+
+// Imports use the signed-in operator’s own private self record. Save the source
+// and its queue entry together so a worker can never fetch it from ElevenLabs.
+export async function queueDorianTranscriptImport(locals: App.Locals, url: URL, input: z.input<typeof importFields>) {
+  const agentId = foundationDorianAgent();
+  if (!agentId || !dorianAutomaticLuEnabled() || locals.env !== 'dev' ||
+      locals.user?.role !== 'owner' || !foundationDorianAvailable(locals, url))
+    throw new FoundationDenied();
+  const { capture, summary } = parseConversationImport(input, true);
+  const access = await resolveFoundationAccess(locals, 'SAVE_CONVERSATION');
+  return withFoundationAccess(access, 'SAVE_CONVERSATION', async (tx) => {
+    const [user, self] = await Promise.all([
+      tx.user.findUnique({ where: { id: access.ownerUserId }, select: { role: true } }),
+      tx.foundationSubject.findFirst({
+        where: { selfUserId: access.ownerUserId, kind: 'PERSON', state: 'ACTIVE' }, select: { id: true }
+      })
+    ]);
+    if (user?.role !== 'owner' || !self) throw new FoundationDenied();
+    const conversationId = dorianImportPrefix + input.importId;
+    const requestMac = mac(access, 'dorian-transcript-import', JSON.stringify([capture, summary]));
+    const existing = await tx.dorianFoundationCall.findUnique({ where: { conversationId } });
+    if (existing) {
+      const replay = await replaySave(tx, access, self.id, capture.binding, requestMac);
+      if (existing.ownerUserId !== access.ownerUserId || !replay || existing.sourceId !== replay.sourceId)
+        throw new FoundationConflict();
+      return existing.id;
+    }
+    const { sourceId } = await writeConversation(tx, access, self.id, capture, summary,
+      { kind: 'HUMAN_AUTHORED' }, requestMac, true);
+    const call = await tx.dorianFoundationCall.create({
+      data: { ...scope(access), epoch: access.epoch, subjectId: self.id, sourceId,
+        conversationId, agentId, consentVersion: dorianConsentVersion, runKey: randomUUID() }
+    });
+    return call.id;
+  });
 }
 
 // Reuse capture and source lineage. The presentation label is service-authored.
@@ -310,25 +342,32 @@ function persistConversation(
 ) {
 	return withFoundationAccess(access, 'SAVE_CONVERSATION', async (tx) => {
 		await requirePerson(tx, personId, access);
-		const replay = await replaySave(tx, access, personId, capture.binding, requestMac);
-		if (replay) return replay;
-		const source = await tx.foundationSource.create({
-			data: {
-				...scope(access),
-				kind: 'IMPORTED_CONVERSATION',
-				ingestKey: sourceKey(access, capture.binding)
-			}
-		});
-		const version = await appendSourceVersion(tx, access, source.id, capture,
-			access.dorian && capture.completeness === 'COMPLETE' ? 'PRIVATE_ANALYSIS' : 'STORED_ONLY', null, {
-			...(access.dorian ? { capture: access.dorian.telephone ? 'DORIAN_FOUNDATION_TELEPHONE' : 'DORIAN_FOUNDATION_WEB', actor: access.actorId, callId: access.dorian.id } :
-				capture.binding.provider === 'OWNER_IMPORT'
-				? { capture: 'OWNER_IMPORT', actor: access.actorId }
-				: { capture: 'DORIAN_WEB' })
-		});
-		await appendSummary(tx, access, personId, version, summary, origin, requestMac, null);
-		return { sourceId: source.id };
+    return writeConversation(tx, access, personId, capture, summary, origin, requestMac);
+  });
+}
+
+async function writeConversation(
+  tx: AppTransactionClient, access: FoundationAccess, personId: string, capture: CapturedConversation,
+  summary: string, origin: SummaryOrigin, requestMac: string, dorianImport = false
+) {
+	const replay = await replaySave(tx, access, personId, capture.binding, requestMac);
+	if (replay) return replay;
+	const source = await tx.foundationSource.create({
+		data: {
+			...scope(access),
+			kind: 'IMPORTED_CONVERSATION',
+			ingestKey: sourceKey(access, capture.binding)
+		}
 	});
+	const version = await appendSourceVersion(tx, access, source.id, capture,
+		(access.dorian || dorianImport) && capture.completeness === 'COMPLETE' ? 'PRIVATE_ANALYSIS' : 'STORED_ONLY', null, {
+		...(access.dorian ? { capture: access.dorian.telephone ? 'DORIAN_FOUNDATION_TELEPHONE' : 'DORIAN_FOUNDATION_WEB', actor: access.actorId, callId: access.dorian.id } :
+			capture.binding.provider === 'OWNER_IMPORT'
+			? { capture: 'OWNER_IMPORT', actor: access.actorId }
+			: { capture: 'DORIAN_WEB' })
+	});
+	await appendSummary(tx, access, personId, version, summary, origin, requestMac, null);
+	return { sourceId: source.id };
 }
 
 export async function currentConversation(
@@ -522,7 +561,8 @@ export function readDorianRecentConversation(access: FoundationAccess, includeEx
 		const calls = await tx.dorianFoundationCall.findMany({
 			where: { ownerUserId: access.ownerUserId, vaultId: access.vaultId, epoch: access.epoch,
 				subjectId: access.dorian!.subjectId, consentVersion: current.consentVersion,
-				createdAt: { lt: current.createdAt }, sourceId: { not: null } },
+				createdAt: { lt: current.createdAt }, sourceId: { not: null },
+				conversationId: { not: { startsWith: dorianImportPrefix } } },
 			orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 20
 		});
 		for (const call of calls) {

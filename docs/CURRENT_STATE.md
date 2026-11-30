@@ -380,3 +380,7 @@ Implemented on `feature/dorian-phone-first` after PR #101. Direct callers can st
 ### Broker analysis for automatic Dorian calls
 
 The feature branch connects Broker's initial structural review and longitudinal topic review to the Foundation phone and app worker. The existing automatic LU setting selects this path. The separately operated manual review path keeps its previous assessor and checkpoints. A private candidate carries the Broker model stages, turn evidence and the versioned Foundation baseline. No migration or additional environment variable is required. Hosted model output still requires verification.
+
+### Dev Dorian transcript import
+
+The feature branch adds an import form under Operator tools → Dorian conversation reviews for signed-in Dev owners with automatic Dorian LU enabled. The form queues the pasted transcript against the signed-in owner's private Foundation self record, so eligible results update that account's LU. Use an owner test account for isolated runs. The worker runs the same Broker analysis as for a completed call. The review page shows processing status and saved results. No Prisma migration or new environment variable is required.

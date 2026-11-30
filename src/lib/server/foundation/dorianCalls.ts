@@ -58,12 +58,17 @@ export async function processDorianFoundationCall(fetchConversation = fetchEleve
 	const lease = randomUUID();
 	// The lease comfortably covers the bounded assessment. Expiry recovers a crashed worker.
 	const claim = await prisma.dorianFoundationCall.updateMany({
-		where: { id: call.id, ...due }, data: { lease, nextAttemptAt: new Date(Date.now() + 6 * 60_000) }
+		where: { id: call.id, ...due }, data: { lease, analysisStage: call.sourceId ? 'Preparing transcript' : 'Retrieving transcript', nextAttemptAt: new Date(Date.now() + 6 * 60_000) }
 	});
 	if (!claim.count) return true;
 	const where = { id: call.id, state: 'QUEUED' as const, lease };
 	const after = (ms: number) => new Date(Date.now() + ms);
 	const grant = { kind: 'worker' as const, lease };
+	// Only the current worker can publish progress. Store fixed labels, never transcript data.
+	async function progress(analysisStage: string) {
+		const updated = await prisma.dorianFoundationCall.updateMany({ where, data: { analysisStage } });
+		if (!updated.count) throw new FoundationConflict();
+	}
 	let sourceId = call.sourceId;
 	try {
 		if (!sourceId) {
@@ -100,8 +105,15 @@ export async function processDorianFoundationCall(fetchConversation = fetchEleve
 		const stageReview: AssessmentStagePanel[] = [];
 		const automatic = dorianAutomaticLuEnabled();
 		const result = await runFoundationConversationAssessment(prepare, store, call.subjectId, sourceId,
-			call.runKey, { method: automatic ? 'BROKER' : 'SELF_TOPICS', stageReview, failureReference: randomUUID(), allowPartial: automatic });
+			call.runKey, { method: automatic ? 'BROKER' : 'SELF_TOPICS', stageReview, failureReference: randomUUID(), allowPartial: automatic,
+				onStage: (stage, repair) => progress(repair ? 'Repairing draft' : {
+					decompose: 'Discovering topics',
+					compose: 'Writing topic updates',
+					audit: 'Checking structure and evidence'
+				}[stage])
+			});
 		if (automatic && result.outcome === 'READY') {
+			await progress('Saving Living Understanding');
 			const approval = await resolveDorianCallAccess(call.id, grant, 'APPROVE_LU');
 			await automaticallyApplyDorianLu(approval, result.candidateId);
 			return true;
@@ -116,7 +128,11 @@ export async function processDorianFoundationCall(fetchConversation = fetchEleve
 		const failures = call.failures + 1;
 		const stop = held || cause instanceof FoundationDenied || failures >= 6;
 		await prisma.dorianFoundationCall.updateMany({ where, data: {
-			lease: null, failures, nextAttemptAt: after(30_000 * Math.min(failures, 6)),
+			lease: null, failures,
+			analysisIssue: cause instanceof AssessmentError && /^[A-Z_]+$/.test(cause.reason)
+				? cause.reason : cause instanceof FoundationConflict ? 'BASELINE_CHANGED'
+				: cause instanceof FoundationDenied ? 'ACCESS_UNAVAILABLE' : 'PROCESSING_ERROR',
+			nextAttemptAt: after(30_000 * Math.min(failures, 6)),
 			...(stop ? { state: held ? 'HELD' : 'FAILED' } : {}),
 			...(cause instanceof FoundationConflict ? { runKey: randomUUID() } : {})
 		} });
@@ -131,7 +147,7 @@ export function requeueDorianAnalysis(access: FoundationAccess) {
 	return withFoundationAccess(access, 'STORE_LU_CANDIDATE', async (tx) => {
 		const changed = await tx.dorianFoundationCall.updateMany({
 			where: { id: call.id, state: { in: ['FAILED', 'HELD', 'READY'] }, candidateId: call.candidateId },
-			data: { state: 'QUEUED', candidateId: null, lease: null, failures: 0,
+			data: { state: 'QUEUED', candidateId: null, lease: null, failures: 0, analysisStage: null, analysisIssue: null,
 				nextAttemptAt: new Date(), runKey: randomUUID() }
 		});
 		if (!changed.count) throw new FoundationConflict();

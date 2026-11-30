@@ -57,14 +57,17 @@ export async function assessBrokerConversation(
 		stage: 'decompose' | 'compose' | 'audit',
 		systemPrompt: string,
 		userPrompt: string,
-		outputSchema: object
+		outputSchema: object,
+		repair = false
 	) {
 		await verifyAccess();
 		signal?.throwIfAborted();
-		const result = await model({ stage, systemPrompt, userPrompt, outputSchema, signal }).catch(
+		const result = await model({ stage, repair, systemPrompt, userPrompt, outputSchema, signal }).catch(
 			(error) => {
 				signal?.throwIfAborted();
-				throw error instanceof AssessmentError ? error : new AssessmentError('MODEL_FAILURE');
+				throw error instanceof AssessmentError ? error : new AssessmentError(
+					error instanceof Error && error.name === 'TimeoutError' ? 'MODEL_TIMEOUT' : 'MODEL_FAILURE'
+				);
 			}
 		);
 		await verifyAccess();
@@ -86,7 +89,8 @@ export async function assessBrokerConversation(
 			stage,
 			request.systemPrompt,
 			request.userPrompt,
-			request.outputSchema
+			request.outputSchema,
+			request.purpose.includes('repair')
 		);
 		provenance.brokerStages!.push({
 			purpose: request.purpose,

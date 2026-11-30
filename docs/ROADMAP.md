@@ -83,3 +83,5 @@ Validate first/returning greetings and natural use of startup context on the ded
 ### Dorian telephone continuity
 
 Validate app → phone → app in hosted DEV for two existing accounts with verified mobiles, including cross-channel consent, callbacks during processing, and exact source attribution. Replay first call → returning call → verified app activation for phone-first Foundation accounts. Exercise the existing SMS invitation and callback path independently. See [telephone continuity](foundation/DORIAN_TELEPHONE_CONTINUITY.md).
+
+For the Broker integration, hosted Dev acceptance is a first Dorian call followed by a later call on the same Foundation account. Check the private revision, both source histories and the next call's recall, including an update to an existing topic.

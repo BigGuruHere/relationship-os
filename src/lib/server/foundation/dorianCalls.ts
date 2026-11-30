@@ -100,7 +100,7 @@ export async function processDorianFoundationCall(fetchConversation = fetchEleve
 		const stageReview: AssessmentStagePanel[] = [];
 		const automatic = dorianAutomaticLuEnabled();
 		const result = await runFoundationConversationAssessment(prepare, store, call.subjectId, sourceId,
-			call.runKey, { method: 'SELF_TOPICS', stageReview, failureReference: randomUUID(), allowPartial: automatic });
+			call.runKey, { method: automatic ? 'BROKER' : 'SELF_TOPICS', stageReview, failureReference: randomUUID(), allowPartial: automatic });
 		if (automatic && result.outcome === 'READY') {
 			const approval = await resolveDorianCallAccess(call.id, grant, 'APPROVE_LU');
 			await automaticallyApplyDorianLu(approval, result.candidateId);

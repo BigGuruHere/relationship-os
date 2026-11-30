@@ -376,3 +376,7 @@ Implemented on `feature/dorian-phone-policy` for Development review. The existin
 ### Dorian phone-first signup
 
 Implemented on `feature/dorian-phone-first` after PR #101. Direct callers can start a private Foundation LU and later activate app access on that same account with SMS verification. The feature defaults off and requires the additive phone-first migration. Hosted call, SMS and app acceptance remain pending. [Setup and acceptance](foundation/DORIAN_TELEPHONE_CONTINUITY.md#phone-first-accounts)
+
+### Broker analysis for automatic Dorian calls
+
+The feature branch connects Broker's initial structural review and longitudinal topic review to the Foundation phone and app worker. The existing automatic LU setting selects this path. The separately operated manual review path keeps its previous assessor and checkpoints. A private candidate carries the Broker model stages, turn evidence and the versioned Foundation baseline. No migration or additional environment variable is required. Hosted model output still requires verification.

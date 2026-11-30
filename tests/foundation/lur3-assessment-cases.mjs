@@ -1089,17 +1089,24 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
     const importRoute = await vite.ssrLoadModule('/src/routes/operator/dorian-foundation/+page.server.ts');
     const importUrl = new URL('/operator/dorian-foundation', process.env.APP_ORIGIN_DEV);
     const devOwner = { ...owner, env:'dev' };
-    const submitImport = () => ({
+    const submitImport = (fields = {}) => ({
       locals:devOwner,url:importUrl,setHeaders() {},
       request:new Request(importUrl,{method:'POST',headers:{origin:importUrl.origin},body:new URLSearchParams({
         importId:'82145678-1234-4234-8234-123456789abc',summary:'Imported test conversation',
-        utcTime:'2026-11-10T03:00',transcript:'Context: What are you working on?\nYou: I am looking for a marketing collaborator.'
+        utcTime:'2026-11-10T03:00',transcript:'User: What are you working on?\nAlex: I am looking for a marketing collaborator.',
+        ...fields
       })})
     });
     await assert.rejects(importRoute.actions.importTranscript({...submitImport(),locals:owner}),status(404));
     await assert.rejects(importRoute.actions.importTranscript({...submitImport(),locals:{...participant,env:'dev'}}),status(404));
-    const imported = await redirectTo(importRoute.actions.importTranscript(submitImport()));
-    assert.equal((await redirectTo(importRoute.actions.importTranscript(submitImport()))).pathname,imported.pathname);
+    // The preview suggests the familiar label and leaves the custom label for the operator.
+    const preview = await importRoute.actions.preview(submitImport());
+    assert.deepEqual(preview.speakers.map(({ label, role, count }) => [label, role, count]),
+      [['User','OWNER',1],['Alex','',1]]);
+    const mapping = { speakerPreview:'yes', speaker_0:'AGENT', speaker_1:'OWNER' };
+    assert.equal((await importRoute.actions.importTranscript(submitImport({ ...mapping, speaker_1:'' }))).status,400);
+    const imported = await redirectTo(importRoute.actions.importTranscript(submitImport(mapping)));
+    assert.equal((await redirectTo(importRoute.actions.importTranscript(submitImport(mapping)))).pathname,imported.pathname);
     const importJobId = imported.pathname.split('/').at(-1);
     const importJob = (await db.query('SELECT * FROM "DorianFoundationCall" WHERE id=$1',[importJobId])).rows[0];
     assert.equal(importJob.ownerUserId,owner.user.id);
@@ -1107,6 +1114,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
     await makeCallDue(importJob.conversationId);
     assert.equal(await processDorianFoundationCall(async()=>assert.fail('An import must not fetch a provider transcript.')),true);
     const importedReview = await operator.load({locals:devOwner,url:new URL(imported.pathname,importUrl),params:{id:importJobId},setHeaders() {}});
+    assert.deepEqual(importedReview.conversation.turns.map(turn => turn.role), ['AGENT','OWNER']);
     // Reopen the encrypted report through the operator route after automatic save.
     const structure = importedReview.appliedAnalysis.find(panel => panel.heading === 'Structural contamination audit');
     assert.ok(structure.items.some(item => item.text.includes('Flags: NONE')));

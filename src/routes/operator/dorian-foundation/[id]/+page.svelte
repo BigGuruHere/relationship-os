@@ -1,21 +1,45 @@
 <script lang="ts">
+	import { invalidateAll } from '$app/navigation';
 	import ConversationLuReview from '../../../people/[id]/notes/[noteId]/review/ConversationLuReview.svelte';
 	import type { PageData, ActionData } from './$types';
 	export let data: PageData;
 	export let form: ActionData;
+	// Refresh the existing authenticated review load while processing is active.
+	function pollProgress(_node: HTMLElement) {
+		let pending = false;
+		const timer = setInterval(async () => {
+			if (pending) return;
+			pending = true;
+			try { await invalidateAll(); } catch { /* Retry on the next poll. */ }
+			finally { pending = false; }
+		}, 5000);
+		return { destroy: () => clearInterval(timer) };
+	}
+	const issueMessages: Record<string, string> = {
+		MODEL_TIMEOUT: 'The model took too long to respond.',
+		MODEL_UNAVAILABLE: 'The analysis model is unavailable.',
+		MODEL_FAILURE: 'The analysis model request failed.',
+		BASELINE_CHANGED: 'The saved understanding changed during analysis.',
+		ACCESS_UNAVAILABLE: 'Analysis could not access the private conversation.'
+	};
 </script>
 
 <svelte:head><title>Dorian conversation review - Relish</title></svelte:head>
 <section class="container" style="max-width: 48rem">
   <a href="/operator/dorian-foundation">← Dorian conversation reviews</a>
-  {#if data.importState === 'QUEUED'}
-    <p role="status">Transcript queued for analysis. Refresh this page to see the result.</p>
+  {#if data.processing}
+    <p role="status" use:pollProgress>{data.analysisStage}. This page updates automatically.</p>
   {:else if data.importState === 'NO_CHANGE'}
     <p role="status">Analysis completed. This transcript produced no changes to Living Understanding.</p>
   {:else if data.importState === 'REVIEWED'}
     <p role="status">Analysis completed and eligible updates were saved.</p>
   {:else if data.importState === 'FAILED'}
     <p role="status">Transcript analysis failed.</p>
+  {/if}
+  {#if data.analysisIssue}
+    <p role="alert">{issueMessages[data.analysisIssue] ?? 'Analysis reported an issue.'}
+      <code>{data.analysisIssue}</code>
+    </p>
   {/if}
 </section>
 <ConversationLuReview {data} {form} appliedAnalysis={data.appliedAnalysis} operator />

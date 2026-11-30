@@ -54,6 +54,9 @@ function privateAssessmentModel(assessmentDeadline?: AbortSignal): AssessmentMod
 			userPrompt: request.userPrompt,
 			outputSchema: request.outputSchema,
 			signal
+		}).catch(error => {
+			if (timeout.aborted || assessmentDeadline?.aborted) throw new DOMException('Analysis deadline exceeded', 'TimeoutError');
+			throw error;
 		});
 	};
 }
@@ -82,7 +85,7 @@ export async function assessFoundationConversation(
 	personId: string,
 	sourceId: string,
 	requestKey: string,
-	options: { signal?: AbortSignal; sourceVersionId?: string; trace?: AssessmentTrace; stageReview?: AssessmentStagePanel[]; failureReference?: string; method?: 'SELF_TOPICS' | 'BROKER'; allowPartial?: boolean } = {}
+	options: { signal?: AbortSignal; sourceVersionId?: string; trace?: AssessmentTrace; stageReview?: AssessmentStagePanel[]; failureReference?: string; method?: 'SELF_TOPICS' | 'BROKER'; allowPartial?: boolean; onStage?: (stage: Parameters<AssessmentModel>[0]['stage'], repair?: boolean) => Promise<void> } = {}
 ) {
 	const prepare = await resolveFoundationAccess(locals, 'PREPARE_LU');
 	const store = await resolveFoundationAccess(locals, 'STORE_LU_CANDIDATE');
@@ -118,7 +121,11 @@ export async function runFoundationConversationAssessment(
 	let structuralCheckpoint: SelfTopicCheckpoint | undefined;
 	// A bounded repair shares the attempt's overall model deadline.
 	const assessmentDeadline = AbortSignal.timeout(assessmentTimeoutMs);
-	const model = privateAssessmentModel(assessmentDeadline);
+	const configuredModel = privateAssessmentModel(assessmentDeadline);
+	const model: AssessmentModel = async (request) => {
+		await options.onStage?.(request.stage, request.repair);
+		return configuredModel(request);
+	};
 	const authorize = () => verifyLuAssessment(prepare, personId, input);
 	const assessment = broker ? assessBrokerConversation(input, model, authorize, signal, options.stageReview) : selfTopics
 		? assessSelfTopics(input, model, authorize, signal, options.trace, options.stageReview,

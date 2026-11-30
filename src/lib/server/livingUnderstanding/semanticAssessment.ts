@@ -40,6 +40,7 @@ export const semanticStages = ['decompose', 'compose', 'audit'] as const;
 type Stage = (typeof semanticStages)[number];
 export type ModelRequest = {
 	stage: Stage;
+	repair?: boolean;
 	systemPrompt: string;
 	userPrompt: string;
 	outputSchema: object;

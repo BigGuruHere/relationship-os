@@ -31,7 +31,7 @@ export const load: PageServerLoad = async ({ locals, url, params, setHeaders }) 
 		const read = await resolveDorianCallAccess(params.id, grant, 'READ_CONVERSATION');
 		const { subjectId, sourceId, candidateId } = read.dorian!;
 		if (!sourceId) throw new FoundationDenied();
-		const call = await prisma.dorianFoundationCall.findUniqueOrThrow({ where: { id: params.id }, select: { state: true } });
+		const call = await prisma.dorianFoundationCall.findUniqueOrThrow({ where: { id: params.id }, select: { state: true, lease: true, nextAttemptAt: true, analysisStage: true, analysisIssue: true } });
 		const [store, historyAccess] = await Promise.all([
 			resolveDorianCallAccess(params.id, grant, 'STORE_LU_CANDIDATE'),
 			resolveDorianCallAccess(params.id, grant, 'READ_LU')
@@ -53,7 +53,11 @@ export const load: PageServerLoad = async ({ locals, url, params, setHeaders }) 
 		};
 		return {
 			kind: 'conversation' as const, person: { id: subjectId, name: 'Participant' }, conversation,
-			candidate, importState: read.dorian?.conversationId.startsWith(dorianImportPrefix) ? call.state : null, stale: call.state === 'READY' && !candidate, enabled: true,
+			candidate, processing: call.state === 'QUEUED',
+			analysisStage: call.lease && call.nextAttemptAt.getTime() > Date.now() ? call.analysisStage
+				: call.lease ? 'Waiting for a worker to resume' : 'Waiting for analysis',
+			analysisIssue: ['QUEUED', 'HELD', 'FAILED'].includes(call.state) ? call.analysisIssue : null,
+			importState: read.dorian?.conversationId.startsWith(dorianImportPrefix) ? call.state : null, stale: call.state === 'READY' && !candidate, enabled: true,
 			appliedAnalysis: candidateId && call.state === 'REVIEWED'
 				? await readAppliedDorianAnalysis(store, conversation.sourceVersion) : undefined,
 			failedReview: failed && { ...failed, message: 'Analysis held this update for inspection.' },

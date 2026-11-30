@@ -4972,6 +4972,8 @@ model FoundationLuRevisionTopic {
 
 // A launch grants processing and operator review for one Foundation conversation.
 model DorianFoundationCall {
+  analysisStage  String?
+  analysisIssue  String?
   id             String   @id @default(uuid())
   ownerUserId    String
   vaultId        String

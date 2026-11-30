@@ -388,3 +388,5 @@ The feature branch adds an import form under Operator tools → Dorian conversat
 ### Broker structural review on Foundation
 
 On `feature/foundation-broker-parity`, Foundation passes Broker's validated operational knowledge into the first structural review and its bounded repair. Operator Tools displays the derived concepts, flags, meaning placement, overlap groups, proposed paragraphs, reasons and coverage. Follow-ups show existing topic effects, new topics and boundary decisions. The evidence adapter records a coverage observation without holding the revision solely for that observation. Factual grounding failures still hold the affected material. These diagnostic sections use the existing private review receipt lifetime. Saved LU revisions and evidence follow their existing history rules. Hosted transcript parity is pending.
+
+The Dorian review progress branch adds live worker stages and safe error codes to the private operator review. Hosted verification is pending. Apply the additive Dorian analysis progress migration with the release.

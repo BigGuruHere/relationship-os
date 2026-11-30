@@ -10,4 +10,5 @@ export async function applyLuMigration(db) {
 
 export async function applyDorianPhoneFirstMigration(db) {
 	await db.exec(await readFile('prisma/migrations/20261124020000_dorian_phone_first/migration.sql', 'utf8'));
+	await db.exec(await readFile('prisma/migrations/20261201010000_dorian_analysis_progress/migration.sql', 'utf8'));
 }

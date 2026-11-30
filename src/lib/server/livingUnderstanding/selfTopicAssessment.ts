@@ -24,10 +24,11 @@ import {
 	type AssessmentStagePanel
 } from './semanticAssessment';
 
-export const selfTopicPromptVersion = 'foundation-self-topics-v11';
+export const selfTopicPromptVersion = 'foundation-self-topics-v12';
 const checkpointVersions = [
 	'foundation-self-topics-v9',
 	'foundation-self-topics-v10',
+	'foundation-self-topics-v11',
 	selfTopicPromptVersion
 ] as const;
 export function isSelfTopicPromptVersion(version: string) {
@@ -105,6 +106,10 @@ const structureSchema = audit.extend({
 	issues: z.array(z.enum([...audit.shape.issues.element.options, ownerPronounIssue])).max(16),
 	findings: z.array(z.string().trim().min(1).max(1000)).max(24),
 	topicRepairs: z.array(topicRepairSchema).max(24).optional(),
+	topicHolds: z.array(z.strictObject({
+		issue: repairIssueSchema.exclude(['DUPLICATE_TOPIC']),
+		topics: z.array(topicReference).min(1).max(12)
+	})).max(24).optional(),
 	// Restructure draft-only topics by mapping every existing assertion to a new home.
 	topicRestructure: z.array(z.strictObject({
 		title: label, realm: label,
@@ -163,7 +168,7 @@ export async function assessSelfTopics(
 	signal?: AbortSignal,
 	trace?: AssessmentTrace,
 	stageReview?: AssessmentStagePanel[],
-	resume?: { checkpoint?: SelfTopicCheckpoint; save: (checkpoint: SelfTopicCheckpoint) => void }
+	resume?: { checkpoint?: SelfTopicCheckpoint; save: (checkpoint: SelfTopicCheckpoint) => void; allowPartial?: boolean }
 ) {
 	const view = modelInput(input);
 	const self = view.destinations.find((d) => d.role === 'SELF');
@@ -847,7 +852,8 @@ export async function assessSelfTopics(
 		written: WrittenTopic[],
 		attempt: number,
 		mergedFrom?: WrittenTopic[],
-		previousRepairs?: TopicRepair[]
+		previousRepairs?: TopicRepair[],
+		held?: WrittenTopic[]
 	) {
 		const checked = await invoke(
 			'audit',
@@ -866,14 +872,22 @@ export async function assessSelfTopics(
 				'For an unsupported pronoun referring to the owner in generated wording, use UNSUPPORTED_OWNER_PRONOUN and specify neutral wording for the affected prose, assertions or new topic title. Preserve exact source excerpts and supported pronouns referring to other people. Use BAD_SUBJECT when a claim is actually attributed to the wrong person.',
 				'No AGENT suggestion becomes owner knowledge without clear owner endorsement. A whole-turn citation is not evidence for every possible interpretation of that turn.',
 				'Check the cited excerpts jointly support the claim, including qualifiers and who is speaking. Read surrounding text to catch missing negation, uncertainty or context. For a missing supporting span, use UNSUPPORTED_PROSE and specify the citation to repair within that topic.',
+				'Use an evidence finding only for a material support or attribution problem. A citation that already supports the whole claim and its qualifications does not fail merely because a shorter excerpt is available.',
 				'Only self-understanding is in scope. Do not report omissions merely because independent person or relationship streams were not developed.',
-				'Return issues and specific findings identifying the affected topic and missing or unsupported meaning. Empty issues means this is eligible for owner review, not authoritative.',
+				'Return issues and specific findings identifying the affected topic and missing or unsupported meaning. Return empty issues only when the proposed revision passes structure and evidence review.',
 				'Put a meaningful assertion in one primary topic. Accept a brief reference in another topic when it is necessary context. Flag duplication only when it repeats the primary meaning or fragments a coherent topic.',
 				'Flag omissions that materially change the understanding of the owner, including relevant context that explains an intention. Incidental detail alone is not grounds to hold a draft.',
 				`For ${repairIssueSchema.options.join(', ')}, include topicRepairs when the issue can be fixed by editing one or more of the existing draft topics in their current source scope. Each item lists the issue, the precise instruction, and only the topicRef values to edit. For duplication, say where the primary meaning belongs and edit only topics that need changes.`,
 				'Use topicMerge only when truly redundant NEW topics should become one. Specify one keep ref, the distinct absorb refs and how to preserve supported material. Report DUPLICATE_TOPIC. Never merge a saved topic, or merge topics that serve distinct purposes.',
 				'For draft-only restructuring you may instead supply topicRestructure: the complete replacement set for ALL NEW draft topics. Split, narrow, move, merge, rename or reclassify them using exact A1M1-style meaningRefs supplied in meanings. Map every new-draft assertion exactly once. Preserve all supported prose nuance and time qualifiers, including meaning beyond those assertions. Never include assertions from a saved topic. Keep saved identities unchanged. Each replacement supplies its full prose, realm, title and timeScope. Use this only for DUPLICATE_TOPIC structural findings and do not combine it with topicMerge.',
 				'For each blocking issue supply topicRepairs, topicRestructure or a topicMerge that resolves it. Direct any prose or evidence fixes for an absorbed topic to the surviving topic. Otherwise leave the issue without a repair plan.',
+				...(resume?.allowPartial && !held ? [
+					'For each local wording, evidence or qualification issue, also return topicHolds with its issue code and all affected topic refs, including any dependent topic. Do this even if no rewrite is possible. Do not propose topicHolds for a global or unlocalised finding.'
+				] : []),
+				...(held ? [
+					'Independently audit the proposed reduced draft against the full transcript and prior topics. The heldDrafts are withheld from this revision. Do not require the reduced draft to reproduce their separate material.',
+					'Check every retained update for dependencies on, disputed claims shared with, or overlap requiring joint review with the held drafts. If any retained update cannot stand independently or its treatment of the transcript or prior understanding is materially misleading without the held material, return a blocking issue. Missing material in a retained topic remains blocking.'
+				] : []),
 				...(previousRepairs ? [
 					'Compare each outstanding finding with previousRepairs. When a newly detected, source-supported issue can be fixed within the current topic scope, supply an exact topicRef and a specific instruction with newFinding: true.',
 					'A new finding may share an issue code and topic with a corrected finding. Mark newFinding false for an unresolved or reworded version of the same finding. Identify the supporting source turn and precise missing or unsupported meaning in the instruction.'
@@ -885,9 +899,10 @@ export async function assessSelfTopics(
 				areas: written.map(({ index }) => ({ ...areas[index], topicRef: topicRef(index) })),
 				draft: output.topics
 					.filter((t) => t.destination === selfRef)
+					.sort((a, b) => Number(a.effect === 'UNCHANGED') - Number(b.effect === 'UNCHANGED'))
 					.map((topic, index) => ({
 						...topic,
-						topicRef: written[index] ? topicRef(written[index].index) : null
+						topicRef: topic.effect !== 'UNCHANGED' && written[index] ? topicRef(written[index].index) : null
 					})),
 				meanings: extracted.meanings,
 				preservationDrafts,
@@ -895,6 +910,8 @@ export async function assessSelfTopics(
 				structuralFailure,
 				...(mergedFrom ? { mergedFrom: mergedFrom.map(({ title, result }) => ({ title, draft: result.data })) } : {}),
 				...(previousRepairs ? { previousRepairs } : {}),
+				...(held ? { heldDrafts: held.map(({ index, title, result }) =>
+					({ topicRef: topicRef(index), title, draft: result.data })) } : {}),
 				exclusions: extracted.exclusions
 			},
 			{ attempt }
@@ -1070,6 +1087,49 @@ export async function assessSelfTopics(
 			draft = buildDraft(restructured);
 			auditAttempt++;
 			checked = await reviewDraft(draft, restructured, auditAttempt, merge ? merging : undefined);
+		}
+		written.splice(0, written.length, ...restructured);
+	}
+	if (resume?.allowPartial && checked.issues.length && !draft.structuralFailure &&
+		!checked.topicMerge && !checked.topicRestructure) {
+		const holds = checked.topicHolds ?? [];
+		const refs = new Set(written.map(({ index }) => topicRef(index)));
+		const valid = checked.issues.every((issue) => holds.some((hold) => hold.issue === issue)) &&
+			holds.every((hold) => checked.issues.includes(hold.issue) && hold.topics.every((ref) => refs.has(ref))) &&
+			(checked.topicRepairs ?? []).every((plan) =>
+				plan.editTopics.every((ref) => holds.some((hold) => hold.issue === plan.issue && hold.topics.includes(ref))));
+		const heldRefs = new Set(holds.flatMap((hold) => hold.topics));
+		if (valid && heldRefs.size < written.length) {
+			const held = written.filter(({ index }) => heldRefs.has(topicRef(index)));
+			const retained = written.filter(({ index }) => !heldRefs.has(topicRef(index)));
+			const heldIndices = new Set(held.map(({ index }) => index));
+			// The complete draft already passed grounding. Keep only evidence attached
+			// to retained updates and carry withheld prior versions forward verbatim.
+			const topics = draft.output.topics.flatMap((topic, index) => {
+				if (index >= written.length || !heldIndices.has(written[index].index)) return [topic];
+				return topic.prior ? [{
+					...topic, effect: 'UNCHANGED' as const, prose: null, timeScope: null,
+					primary: [], contextual: [], retire: []
+				}] : [];
+			});
+			const meaningIds = new Set(topics.flatMap((topic) => [...topic.primary, ...topic.contextual]));
+			const extracted = { ...draft.extracted, meanings: draft.extracted.meanings.filter((m) => meaningIds.has(m.id)) };
+			const grounded = { ...draft.grounded, meanings: draft.grounded.meanings.filter((m) => meaningIds.has(m.id)) };
+			const output = { topics };
+			const candidate = composeCandidate(input, view, grounded, extracted, output);
+			const reduced = { candidate, grounded, extracted, output, structuralFailure: undefined };
+			recordStagePanel(panels, 'audit', auditAttempt, held.map(({ index, title }) => ({
+				title: 'Topic held: ' + title,
+				text: holds.filter((hold) => hold.topics.includes(topicRef(index))).map((hold) => hold.issue).join(', ')
+			})), 'PARTIAL_REVIEW');
+			checked = await reviewDraft(reduced, retained, ++auditAttempt, undefined, undefined, held);
+			requireValue(!checked.topicMerge && !checked.topicRestructure && !checked.topicHolds?.length, 'STRUCTURE_PLAN');
+			draft = reduced;
+		} else {
+			recordStagePanel(panels, 'audit', auditAttempt, [{
+				title: 'Partial saving unavailable',
+				text: valid ? 'All changed topics were affected.' : 'The audit did not provide a valid topic scope for every blocking issue.'
+			}], 'PARTIAL_REVIEW_UNAVAILABLE');
 		}
 	}
 	if (checked.issues.length) {

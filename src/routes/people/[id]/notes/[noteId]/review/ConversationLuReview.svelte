@@ -7,6 +7,7 @@
 
   export let data: Awaited<ReturnType<typeof loadConversationLuReview>>;
   export let operator = false;
+  export let appliedAnalysis: AssessmentStagePanel[] | undefined = undefined;
   export let form: {
     message?: string;
     draft?: { topic: string; prose: string };
@@ -28,7 +29,7 @@
   let busy = false;
   let copyStatus = '';
   const stageLabels = { decompose: 'Extraction', compose: 'Composition', audit: 'Audit' };
-  $: stageReview = form?.stageReview ?? data.candidate?.stageReview ?? data.failedReview?.stageReview ?? [];
+  $: stageReview = form?.stageReview ?? data.candidate?.stageReview ?? data.failedReview?.stageReview ?? appliedAnalysis ?? [];
   $: reviewFindings = form?.reviewFindings ?? data.failedReview?.reviewFindings ?? [];
   $: reviewMessage = form?.message ?? data.failedReview?.message;
 

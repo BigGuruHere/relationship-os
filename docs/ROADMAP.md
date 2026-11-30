@@ -74,7 +74,7 @@ Validate Home to browser call, consented background analysis, operator approval 
 
 ### LU workflow restoration and acceptance (2026-11-17)
 
-The earlier deferral of structural transformations is narrowed by [LUR-5 restoration](foundation/LUR5_WORKFLOW_RESTORATION.md): new draft topic remapping and explicit successive-conversation impact review are implemented on a feature branch. Validate the held product-vision regression and varied multi-call sequences on DEV. Measure supported meaning retention, appropriate no-change results, contradictions, automatic completion and useful next-call continuity before removing routine owner approval. Saved-topic lifecycle restructuring and additional perspectives remain later work.
+LUR-5 restored new draft topic remapping and successive-conversation impact review. The next milestone is hosted DEV validation of automatic saving on both Dorian channels. Replay clean, mixed and no-change calls, followed by calls that build on or revise earlier understanding. Measure useful next-call recall, supported meaning retention, and material held for review. [Workflow restoration](foundation/LUR5_WORKFLOW_RESTORATION.md) · [Automatic saving acceptance](foundation/IMPLEMENTATION_PLAN.md#dorian-automatic-lu-saving).
 
 ## Foundation startup acceptance
 

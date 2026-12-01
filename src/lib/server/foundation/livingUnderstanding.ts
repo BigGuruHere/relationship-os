@@ -840,7 +840,7 @@ function applyLuCandidate(
 				where: automatic
 					? { id: access.dorian.id, state: 'QUEUED', lease: automatic.lease, runKey: automatic.runKey }
 					: { id: access.dorian.id, state: 'READY', candidateId },
-				data: automatic ? { state: 'REVIEWED', candidateId, lease: null } : { state: 'REVIEWED' }
+				data: automatic ? { state: 'REVIEWED', analysisFindingsEnc: null, candidateId, lease: null } : { state: 'REVIEWED' }
 			});
 			if (changed.count !== 1) throw new FoundationConflict();
 		}

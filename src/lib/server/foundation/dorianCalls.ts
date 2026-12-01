@@ -67,10 +67,11 @@ export async function processDorianFoundationCall(fetchConversation = fetchEleve
 	const grant = { kind: 'worker' as const, lease };
 	const stageReview: AssessmentStagePanel[] = [];
 	let publishedCount = 0;
+	const findingsAad = aad(call, 'DorianFoundationCall', 'analysisFindingsEnc', call.id);
 	function pendingFindings() {
 		if (stageReview.length === publishedCount) return {};
 		return { analysisFindingsEnc: encrypt(JSON.stringify(stageReview),
-			aad(call, 'DorianFoundationCall', 'analysisFindingsEnc', call.id)) };
+			findingsAad) };
 	}
 	// Only the current worker can publish progress. Encrypt private findings before publishing them.
 	async function progress(analysisStage: string) {

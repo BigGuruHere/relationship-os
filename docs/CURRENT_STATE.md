@@ -392,3 +392,5 @@ On `feature/foundation-broker-parity`, Foundation passes Broker's validated oper
 The Dorian review progress branch adds live worker stages and safe error codes to the private operator review. Hosted verification is pending. Apply the additive Dorian analysis progress migration with the release.
 
 The Dorian live findings branch publishes encrypted stage previews to the private operator review between model steps. A timeout keeps the latest previews visible while the worker waits to retry. Broker audit requests have up to 90 seconds within the existing overall deadline. Hosted verification is pending. Apply the additive live findings migration with the release.
+
+The Broker evidence repair branch gives topics with scoped evidence findings one wording repair and an independent evidence recheck before applying the existing hold policy. Hosted verification is pending. No migration is required.

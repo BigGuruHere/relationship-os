@@ -1,3 +1,4 @@
+import { encrypt } from '$lib/crypto';
 import { randomUUID } from 'node:crypto';
 import { prisma, type AppTransactionClient } from '$lib/db';
 import { fetchElevenLabsConversation } from '$lib/server/integrations/elevenlabs/conversation';
@@ -5,7 +6,7 @@ import { capturedPeopleConversation } from '$lib/server/integrations/elevenlabs/
 import { AssessmentError, type AssessmentStagePanel } from '$lib/server/livingUnderstanding/semanticAssessment';
 import { readDorianRecentConversation, saveDorianSelfConversation } from './conversations';
 import { dorianAutomaticLuEnabled, dorianConsentVersion, dorianProviderWindowMs, foundationDorianAgent } from './dorianCallConfig';
-import { FoundationConflict } from './evidenceRecords';
+import { aad, FoundationConflict } from './evidenceRecords';
 import { FoundationDenied } from './internal';
 import { runFoundationConversationAssessment } from './luAssessment';
 import { automaticallyApplyDorianLu, readDorianContinuity } from './livingUnderstanding';
@@ -64,10 +65,19 @@ export async function processDorianFoundationCall(fetchConversation = fetchEleve
 	const where = { id: call.id, state: 'QUEUED' as const, lease };
 	const after = (ms: number) => new Date(Date.now() + ms);
 	const grant = { kind: 'worker' as const, lease };
-	// Only the current worker can publish progress. Store fixed labels, never transcript data.
+	const stageReview: AssessmentStagePanel[] = [];
+	let publishedCount = 0;
+	const findingsAad = aad(call, 'DorianFoundationCall', 'analysisFindingsEnc', call.id);
+	function pendingFindings() {
+		if (stageReview.length === publishedCount) return {};
+		return { analysisFindingsEnc: encrypt(JSON.stringify(stageReview),
+			findingsAad) };
+	}
+	// Only the current worker can publish progress. Encrypt private findings before publishing them.
 	async function progress(analysisStage: string) {
-		const updated = await prisma.dorianFoundationCall.updateMany({ where, data: { analysisStage } });
+		const updated = await prisma.dorianFoundationCall.updateMany({ where, data: { analysisStage, ...pendingFindings() } });
 		if (!updated.count) throw new FoundationConflict();
+		publishedCount = stageReview.length;
 	}
 	let sourceId = call.sourceId;
 	try {
@@ -102,7 +112,6 @@ export async function processDorianFoundationCall(fetchConversation = fetchEleve
 			resolveDorianCallAccess(call.id, grant, 'PREPARE_LU'),
 			resolveDorianCallAccess(call.id, grant, 'STORE_LU_CANDIDATE')
 		]);
-		const stageReview: AssessmentStagePanel[] = [];
 		const automatic = dorianAutomaticLuEnabled();
 		const result = await runFoundationConversationAssessment(prepare, store, call.subjectId, sourceId,
 			call.runKey, { method: automatic ? 'BROKER' : 'SELF_TOPICS', stageReview, failureReference: randomUUID(), allowPartial: automatic,
@@ -119,7 +128,7 @@ export async function processDorianFoundationCall(fetchConversation = fetchEleve
 			return true;
 		}
 		await prisma.dorianFoundationCall.updateMany({
-			where, data: { state: result.outcome === 'READY' ? 'READY' : 'NO_CHANGE', candidateId: result.candidateId, lease: null }
+			where, data: { state: result.outcome === 'READY' ? 'READY' : 'NO_CHANGE', candidateId: result.candidateId, lease: null, analysisFindingsEnc: null }
 		});
 	} catch (cause) {
 		// Evidence or audit failures are held for inspection. Retry transient failures
@@ -128,7 +137,7 @@ export async function processDorianFoundationCall(fetchConversation = fetchEleve
 		const failures = call.failures + 1;
 		const stop = held || cause instanceof FoundationDenied || failures >= 6;
 		await prisma.dorianFoundationCall.updateMany({ where, data: {
-			lease: null, failures,
+			lease: null, failures, ...pendingFindings(),
 			analysisIssue: cause instanceof AssessmentError && /^[A-Z_]+$/.test(cause.reason)
 				? cause.reason : cause instanceof FoundationConflict ? 'BASELINE_CHANGED'
 				: cause instanceof FoundationDenied ? 'ACCESS_UNAVAILABLE' : 'PROCESSING_ERROR',
@@ -147,7 +156,7 @@ export function requeueDorianAnalysis(access: FoundationAccess) {
 	return withFoundationAccess(access, 'STORE_LU_CANDIDATE', async (tx) => {
 		const changed = await tx.dorianFoundationCall.updateMany({
 			where: { id: call.id, state: { in: ['FAILED', 'HELD', 'READY'] }, candidateId: call.candidateId },
-			data: { state: 'QUEUED', candidateId: null, lease: null, failures: 0, analysisStage: null, analysisIssue: null,
+			data: { state: 'QUEUED', candidateId: null, lease: null, failures: 0, analysisStage: null, analysisIssue: null, analysisFindingsEnc: null,
 				nextAttemptAt: new Date(), runKey: randomUUID() }
 		});
 		if (!changed.count) throw new FoundationConflict();

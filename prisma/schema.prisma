@@ -4974,6 +4974,7 @@ model FoundationLuRevisionTopic {
 model DorianFoundationCall {
   analysisStage  String?
   analysisIssue  String?
+  analysisFindingsEnc String?
   id             String   @id @default(uuid())
   ownerUserId    String
   vaultId        String

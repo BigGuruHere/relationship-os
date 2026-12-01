@@ -41,8 +41,11 @@
       <code>{data.analysisIssue}</code>
     </p>
   {/if}
+  {#if data.liveFindings?.length && data.processing}
+    <p>Draft findings appear below as each step finishes. After a timeout, the latest findings stay visible until the next attempt produces new ones.</p>
+  {/if}
 </section>
-<ConversationLuReview {data} {form} appliedAnalysis={data.appliedAnalysis} operator />
+<ConversationLuReview {data} {form} appliedAnalysis={data.appliedAnalysis ?? data.liveFindings} operator />
 {#if data.canRetry}
 	<form class="container" style="max-width: 48rem" method="POST" action="?/retry">
 		<button class="btn" type="submit">Queue analysis again</button>

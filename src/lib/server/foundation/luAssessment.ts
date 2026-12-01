@@ -33,7 +33,7 @@ const extractionTimeoutMs = 90_000;
 const modelTimeoutMs = 45_000;
 const assessmentTimeoutMs = 240_000;
 
-function privateAssessmentModel(assessmentDeadline?: AbortSignal): AssessmentModel {
+function privateAssessmentModel(assessmentDeadline?: AbortSignal, extendAuditTimeout = false): AssessmentModel {
 	// Pin the configured rich LU model for all steps of one assessment.
 	let model: string;
 	try {
@@ -42,7 +42,7 @@ function privateAssessmentModel(assessmentDeadline?: AbortSignal): AssessmentMod
 		throw new AssessmentError('MODEL_UNAVAILABLE');
 	}
 	return async (request) => {
-		const timeout = AbortSignal.timeout(request.stage === 'decompose' ? extractionTimeoutMs : modelTimeoutMs);
+		const timeout = AbortSignal.timeout(request.stage === 'decompose' || (extendAuditTimeout && request.stage === 'audit') ? extractionTimeoutMs : modelTimeoutMs);
 		const deadlines = [timeout];
 		if (assessmentDeadline) deadlines.push(assessmentDeadline);
 		if (request.signal) deadlines.push(request.signal);
@@ -121,7 +121,7 @@ export async function runFoundationConversationAssessment(
 	let structuralCheckpoint: SelfTopicCheckpoint | undefined;
 	// A bounded repair shares the attempt's overall model deadline.
 	const assessmentDeadline = AbortSignal.timeout(assessmentTimeoutMs);
-	const configuredModel = privateAssessmentModel(assessmentDeadline);
+	const configuredModel = privateAssessmentModel(assessmentDeadline, options.method === 'BROKER');
 	const model: AssessmentModel = async (request) => {
 		await options.onStage?.(request.stage, request.repair);
 		return configuredModel(request);

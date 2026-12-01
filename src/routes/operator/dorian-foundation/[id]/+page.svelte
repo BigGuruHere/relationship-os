@@ -17,6 +17,8 @@
 	}
 	const issueMessages: Record<string, string> = {
 		MODEL_TIMEOUT: 'The model took too long to respond.',
+		BROKER_INVALID_EVIDENCE_RESPONSE: 'The evidence review returned an invalid response. Open Evidence response validation for the field details.',
+		BROKER_INVALID_EVIDENCE_PACKET: 'The evidence review returned findings that could not be assembled for saving. Open Evidence packet validation for the field details.',
 		MODEL_UNAVAILABLE: 'The analysis model is unavailable.',
 		MODEL_FAILURE: 'The analysis model request failed.',
 		BASELINE_CHANGED: 'The saved understanding changed during analysis.',

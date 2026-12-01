@@ -62,14 +62,23 @@ export async function assessBrokerConversation(
 	) {
 		await verifyAccess();
 		signal?.throwIfAborted();
-		const result = await model({ stage, repair, systemPrompt, userPrompt, outputSchema, signal }).catch(
-			(error) => {
-				signal?.throwIfAborted();
-				throw error instanceof AssessmentError ? error : new AssessmentError(
-					error instanceof Error && error.name === 'TimeoutError' ? 'MODEL_TIMEOUT' : 'MODEL_FAILURE'
-				);
-			}
-		);
+		const result = await model({
+			stage,
+			repair,
+			systemPrompt,
+			userPrompt,
+			outputSchema,
+			signal
+		}).catch((error) => {
+			signal?.throwIfAborted();
+			throw error instanceof AssessmentError
+				? error
+				: new AssessmentError(
+						error instanceof Error && error.name === 'TimeoutError'
+							? 'MODEL_TIMEOUT'
+							: 'MODEL_FAILURE'
+					);
+		});
 		await verifyAccess();
 		provenance.invocations.push({
 			stage,
@@ -183,9 +192,23 @@ export async function assessBrokerConversation(
 				: undefined;
 		// Broker decides what belongs in the LU. Coverage observations remain available
 		// to the operator, while unsupported claims still block saving and recall.
+		function describeValidationFailure(title: string, error: z.ZodError) {
+			// Show schema paths and codes only. Zod messages can contain private model output.
+			report(
+				title,
+				error.issues.slice(0, 12).map((issue) => ({
+					title: issue.path.join('.') || 'Response',
+					text: issue.code
+				}))
+			);
+		}
 		function inspectEvidence(output: unknown) {
-			const parsed = evidenceSchema.parse(output);
-			for (const finding of parsed.issues) {
+			const parsed = evidenceSchema.safeParse(output);
+			if (!parsed.success) {
+				describeValidationFailure('Evidence response validation', parsed.error);
+				throw new AssessmentError('BROKER_INVALID_EVIDENCE_RESPONSE');
+			}
+			for (const finding of parsed.data.issues) {
 				const topic = finding.topicIndex === null ? null : changed[finding.topicIndex];
 				report(
 					finding.kind === 'COVERAGE_OBSERVATION' ? 'Coverage observation' : 'Evidence finding',
@@ -197,7 +220,10 @@ export async function assessBrokerConversation(
 					]
 				);
 			}
-			return { ...parsed, issues: parsed.issues.filter((f) => f.kind !== 'COVERAGE_OBSERVATION') };
+			return {
+				...parsed.data,
+				issues: parsed.data.issues.filter((f) => f.kind !== 'COVERAGE_OBSERVATION')
+			};
 		}
 		let response = await checkEvidence();
 		let evidence = response
@@ -237,13 +263,18 @@ export async function assessBrokerConversation(
 		const cited = new Set(
 			meanings.flatMap((m) => m.evidence.filter((e) => e.role === 'SUPPORTS').map((e) => e.turnId))
 		);
-		const data = decomposition.parse({
+		const evidencePacket = decomposition.safeParse({
 			meanings,
 			unresolvedMentions: evidence.unresolvedMentions,
 			exclusions: packet.targetTurns
 				.filter((t) => !cited.has(t.id))
 				.map((t) => ({ turnId: t.id, reason: 'NO_DURABLE_MEANING' }))
 		});
+		if (!evidencePacket.success) {
+			describeValidationFailure('Evidence packet validation', evidencePacket.error);
+			throw new AssessmentError('BROKER_INVALID_EVIDENCE_PACKET');
+		}
+		const data = evidencePacket.data;
 		const grounded = grounding(input, view, data, {
 			kind: 'MODEL_DRAFTED',
 			invocationId: response?.invocationId ?? null,

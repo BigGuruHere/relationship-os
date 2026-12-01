@@ -283,3 +283,23 @@ test('Broker discovery context reaches structural validation and the bounded rep
 		result.provenance.stageReview.some((p) => p.heading === 'Coverage check' && p.attempt === 2)
 	);
 });
+
+test('invalid evidence output names the rejected field without exposing its value', async () => {
+	// Simulate a malformed response after a successful structural review.
+	const panels = [];
+	const malformed = evidence(first);
+	malformed.meanings[0].basis = 'private invalid value';
+	await assert.rejects(
+		assessBrokerConversation(
+			input('I enjoy creative work.'),
+			model([discovery, writing, review(), malformed]),
+			allow,
+			undefined,
+			panels
+		),
+		(e) => e.reason === 'BROKER_INVALID_EVIDENCE_RESPONSE'
+	);
+	const diagnostic = panels.find((p) => p.heading === 'Evidence response validation');
+	assert.deepEqual(diagnostic.items, [{ title: 'meanings.0.basis', text: 'invalid_value' }]);
+	assert.ok(!JSON.stringify(panels).includes('private invalid value'));
+});

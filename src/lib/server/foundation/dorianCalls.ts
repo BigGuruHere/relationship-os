@@ -150,12 +150,16 @@ export async function processDorianFoundationCall(fetchConversation = fetchEleve
 }
 
 // Recheck the issued call grant inside the transaction before replacing a queue entry.
-export function requeueDorianAnalysis(access: FoundationAccess) {
+export function requeueDorianAnalysis(access: FoundationAccess, replayState?: 'REVIEWED' | 'NO_CHANGE') {
 	const call = access.dorian;
 	if (!call?.sourceId) throw new FoundationDenied();
 	return withFoundationAccess(access, 'STORE_LU_CANDIDATE', async (tx) => {
+		// A replay runs against the current baseline and must have the account to itself.
+		if (replayState && (access.actorId !== access.ownerUserId ||
+			await dorianCallProcessing(tx, access.ownerUserId, access.vaultId, access.epoch)))
+			throw new FoundationConflict();
 		const changed = await tx.dorianFoundationCall.updateMany({
-			where: { id: call.id, state: { in: ['FAILED', 'HELD', 'READY'] }, candidateId: call.candidateId },
+			where: { id: call.id, state: replayState ?? { in: ['FAILED', 'HELD', 'READY'] }, candidateId: call.candidateId },
 			data: { state: 'QUEUED', candidateId: null, lease: null, failures: 0, analysisStage: null, analysisIssue: null, analysisFindingsEnc: null,
 				nextAttemptAt: new Date(), runKey: randomUUID() }
 		});

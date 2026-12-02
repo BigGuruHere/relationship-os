@@ -70,6 +70,8 @@ export const load: PageServerLoad = async ({ locals, url, params, setHeaders }) 
 			failedReview: failed && { ...failed, message: 'Analysis held this update for inspection.' },
 			history: await readPersonLuHistory(historyAccess, subjectId, historySelection),
 			historySelection, requestKey: randomUUID(), status: decision.safeParse(url.searchParams.get('status')).data,
+			canReplay: locals.env === 'dev' && grant.actorId === store.ownerUserId &&
+				conversation.completeness === 'COMPLETE' && (call.state === 'REVIEWED' || call.state === 'NO_CHANGE'),
 			canRetry: conversation.completeness === 'COMPLETE' &&
 				(call.state === 'FAILED' || call.state === 'HELD' || (call.state === 'READY' && !candidate))
 		};
@@ -113,16 +115,28 @@ export const actions: Actions = {
 			const access = await resolveDorianCallAccess(params.id, grant, 'STORE_LU_CANDIDATE');
 			const { subjectId, sourceId, candidateId } = access.dorian!;
 			if (!sourceId) throw new FoundationDenied();
-			// Keep a current READY proposal available to the reviewer. A stale one can be regenerated.
-			if (candidateId) {
-				const valid = await readLuCandidateForReview(access, subjectId, sourceId, candidateId)
-					.then(() => true).catch((cause: unknown) => {
-						if (cause instanceof FoundationDenied || cause instanceof FoundationConflict) return false;
-						throw cause;
-					});
-				if (valid) return fail(409, { message: 'Review the current suggestions first.' });
+			const call = await prisma.dorianFoundationCall.findUniqueOrThrow({
+				where: { id: params.id }, select: { state: true }
+			});
+			const { state } = call;
+			if (state === 'REVIEWED' || state === 'NO_CHANGE') {
+				if (locals.env !== 'dev' || grant.actorId !== access.ownerUserId) throw new FoundationDenied();
+				const read = await resolveDorianCallAccess(params.id, grant, 'READ_CONVERSATION');
+				const conversation = await readPersonConversation(read, subjectId, sourceId);
+				if (conversation.completeness !== 'COMPLETE') throw new FoundationConflict();
+				await requeueDorianAnalysis(access, state);
+			} else {
+				// Keep a current READY proposal available to the reviewer. A stale one can be regenerated.
+				if (candidateId) {
+					const valid = await readLuCandidateForReview(access, subjectId, sourceId, candidateId)
+						.then(() => true).catch((cause: unknown) => {
+							if (cause instanceof FoundationDenied || cause instanceof FoundationConflict) return false;
+							throw cause;
+						});
+					if (valid) return fail(409, { message: 'Review the current suggestions first.' });
+				}
+				await requeueDorianAnalysis(access);
 			}
-			await requeueDorianAnalysis(access);
 		} catch (cause) {
 			if (cause instanceof FoundationDenied || cause instanceof FoundationConflict)
 				return fail(409, { message: 'This conversation cannot be queued again.' });

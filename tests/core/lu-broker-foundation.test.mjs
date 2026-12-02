@@ -355,3 +355,92 @@ test('the repaired topic stays held when its recheck catches lost supported mean
 		(error) => error.reason === 'BROKER_EVIDENCE_REVIEW'
 	);
 });
+
+for (const repairSucceeds of [true, false]) {
+	test(
+		'an out-of-topic citation ' + (repairSucceeds ? 'can be repaired' : 'holds only its own topic'),
+		async () => {
+			const creative = 'I enjoy creative work with other people.';
+			const clock = 'I like repairing mechanical clocks on Saturdays.';
+			const source = input(creative + '\n' + clock);
+			source.packet.turns = [
+				{ id: 'T1', speakerId: 'owner', start: 0, end: creative.length },
+				{ id: 'T2', speakerId: 'owner', start: creative.length + 1, end: source.packet.text.length }
+			];
+			const clockProse = 'The participant enjoys repairing mechanical clocks on Saturdays.';
+			const clockReview = JSON.parse(
+				JSON.stringify(review())
+					.replaceAll(first, clockProse)
+					.replaceAll(key, 'suggested:work::clock repair')
+					.replaceAll('Creative work', 'Clock repair')
+			);
+			const structural = review();
+			structural.topicAudits.push(...clockReview.topicAudits);
+			structural.proposedTopics.push(...clockReview.proposedTopics);
+			const clockMeaning = evidence(clockProse).meanings[0];
+			const good = {
+				...evidence(first),
+				meanings: [
+					evidence(first).meanings[0],
+					{
+						...clockMeaning,
+						topicIndex: 1,
+						evidence: [{ turnId: 'T2', quote: null, role: 'SUPPORTS' }]
+					}
+				]
+			};
+			const bad = { ...good, meanings: [good.meanings[0], { ...clockMeaning, topicIndex: 1 }] };
+			const replies = model([
+				{
+					...discovery,
+					areas: [
+						...discovery.areas,
+						{
+							suggestedRealm: 'Work',
+							suggestedTopic: 'Clock repair',
+							impact: 'SIGNIFICANT',
+							reason: 'A separate activity.',
+							relevantTurnIds: ['T2']
+						}
+					]
+				},
+				writing,
+				{ ...writing, revisedUnderstanding: clockProse },
+				structural,
+				bad,
+				{ topics: [{ topicIndex: 1, prose: clockProse }] },
+				repairSucceeds ? good : bad,
+				...(repairSucceeds ? [] : [evidence(first)])
+			]);
+			const panels = [];
+			const result = await assessBrokerConversation(
+				source,
+				(request) => {
+					if (request.repair && request.stage === 'compose') {
+						const { topics } = JSON.parse(request.userPrompt);
+						assert.deepEqual(
+							topics.map((topic) => topic.topicIndex),
+							[1]
+						);
+						assert.deepEqual(
+							topics[0].turns.map((turn) => turn.id),
+							['T2']
+						);
+					}
+					return replies(request);
+				},
+				allow,
+				undefined,
+				panels
+			);
+			assert.match(
+				panels.find((panel) => panel.heading === 'Citation validation').items[0].text,
+				/Citation outside this topic: T1.*Allowed participant turns: T2/
+			);
+			assert.deepEqual(
+				result.candidate.streams[0].topics.map((topic) => topic.title),
+				repairSucceeds ? ['Creative work', 'Clock repair'] : ['Creative work']
+			);
+		}
+	);
+}

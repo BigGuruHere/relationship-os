@@ -398,3 +398,5 @@ The Broker evidence repair branch gives topics with scoped evidence findings one
 Operator Tools now links to the signed-in owner's current Dorian Living Understanding. Dev owners can explicitly reset its saved revisions and derived evidence while retaining source transcripts. The reset is account-scoped and refuses an active conversation or a stale revision confirmation. The legacy operator tiles for People and understanding, conversation monitor, review inbox and telephone reviews were removed from this index. No migration is needed.
 
 Dev owners can rerun a completed analysis from their own Dorian conversation review. The worker reuses the saved transcript and compares it with the current Living Understanding, including a fresh baseline after a reset. No migration is required.
+
+The Broker citation repair branch flags out-of-topic citations before candidate assembly. Affected topics get the existing focused repair and recheck. Other checked topics can still be saved if the citation cannot be repaired. The private operator review shows the topic and turn references. Hosted verification is pending. No migration.

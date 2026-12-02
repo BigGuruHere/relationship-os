@@ -402,3 +402,5 @@ Dev owners can rerun a completed analysis from their own Dorian conversation rev
 The Broker citation repair branch flags out-of-topic citations before candidate assembly. Affected topics get the existing focused repair and recheck. Other checked topics can still be saved if the citation cannot be repaired. The private operator review shows the topic and turn references. Hosted verification is pending. No migration.
 
 On the exact-evidence feature branch, a mismatched quote enters automatic repair while the affected topic and source turn are still known. For a new or expanded topic with a persistent citation problem, the assessment can rebuild the paragraph from the other meanings and independently check it. Held details remain visible in private review. Hosted replay is pending.
+
+The discovery hold fix on a feature branch accepts up to 24 initial Broker areas. Individual invalid areas and operational details appear in private review while supported areas continue. Hosted replay pending. No migration.

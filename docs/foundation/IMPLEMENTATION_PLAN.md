@@ -265,3 +265,5 @@ Implemented on `fix/lu-owner-pronoun-repair`. The synthetic regression covers ne
 **Broker citation repair, feature branch.** Check topic citation scope before repair and partial review. Verify both successful citation repair and preservation of a separate valid topic when repair fails. No migration or setting change. Hosted verification is pending.
 
 **LUR-4 exact evidence and partial saving, feature branch.** Synthetic tests exercise repaired citations, a persistent mismatch within a single topic, and a later correction plus a new interest projected into web and telephone call context. Replacements of prior beliefs require complete supporting evidence. No migration or configuration change. Rollback is a code revert. Hosted verification remains open.
+
+LUR-4 discovery validation follow-up, feature branch. A synthetic 13-area replay verifies that the final supported area reaches the candidate after twelve rejected references. No migration or deployment. Rollback is a code revert.

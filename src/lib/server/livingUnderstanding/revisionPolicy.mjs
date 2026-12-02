@@ -174,12 +174,12 @@ function normalizeOperationalReasons(value) {
   return [...new Set(value.map(item => String(item ?? '').trim()).filter(item => OPERATIONAL_REASONS.includes(item)))].slice(0, 6);
 }
 
-export function validateSemanticDecompositionDraft(raw, authorisedTopics, targetTurns = [], allTurns = []) {
+export function validateSemanticDecompositionDraft(raw, authorisedTopics, targetTurns = [], allTurns = [], areaLimit = 12) {
   if (!raw || typeof raw !== 'object') throw new Error('The model did not provide a semantic decomposition.');
   const byId = new Map(authorisedTopics.map(topic => [topic.id, topic]));
   const areas = [];
   const errors = [];
-  const rows = Array.isArray(raw.areas) ? raw.areas.slice(0, 12) : [];
+  const rows = Array.isArray(raw.areas) ? raw.areas.slice(0, areaLimit) : [];
 
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index];

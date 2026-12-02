@@ -5,7 +5,7 @@ import { error } from '@sveltejs/kit';
 import { buildScopedMacToken } from '$lib/crypto';
 import { verifyContactCaptureToken } from '$lib/server/core/contactCaptureToken';
 import { lockFoundationAccount } from './provisioning';
-import { dorianAutomaticLuEnabled, dorianConsentVersion, dorianImportPrefix, dorianProviderWindowMs, foundationDorianAgent, foundationDorianPhoneAgent } from './dorianCallConfig';
+import { dorianAutomaticLuEnabled, dorianConsentVersion, dorianImportPrefix, dorianProviderWindowMs, foundationDorianAvailable, foundationDorianAgent, foundationDorianPhoneAgent } from './dorianCallConfig';
 
 type DorianGrant = { kind: 'worker'; lease: string } | { kind: 'operator'; actorId: string } | { kind: 'launch' };
 type DorianBinding = { id: string; subjectId: string; sourceId: string | null; candidateId: string | null; conversationId: string; agentId: string; telephone: boolean;
@@ -36,7 +36,8 @@ export type FoundationOperation =
 	| 'PREPARE_LU'
 	| 'STORE_LU_CANDIDATE'
 	| 'APPROVE_LU'
-	| 'READ_LU';
+	| 'READ_LU'
+	| 'RESET_DORIAN_LU';
 export type FoundationAccess = Readonly<{
 	actorId: string;
 	dorian?: Readonly<DorianBinding>;
@@ -180,7 +181,8 @@ async function resolve(
 			'PREPARE_LU',
 			'STORE_LU_CANDIDATE',
 			'APPROVE_LU',
-			'READ_LU'
+			'READ_LU',
+			'RESET_DORIAN_LU'
 		].includes(operation)
 	)
 		throw new FoundationDenied();
@@ -203,13 +205,22 @@ export function resolveFoundationAccess(
 	locals: Pick<App.Locals, 'user'>,
 	operation: FoundationOperation
 ) {
+	if (operation === 'RESET_DORIAN_LU') throw new FoundationDenied();
 	return resolve(locals, operation, false);
 }
+// Reset authority is issued only for the signed-in Dev owner, without a target from the form.
+export function resolveDevDorianReset(locals: App.Locals, url: URL) {
+	if (locals.env !== 'dev' || locals.user?.role !== 'owner' || !foundationDorianAvailable(locals, url))
+		throw new FoundationDenied();
+	return resolve(locals, 'RESET_DORIAN_LU', false);
+}
+
 // Internal rehearsal only, no route caller. Never use a browser flag to choose this resolver.
 export function resolvePreparedFoundationAccess(
 	locals: Pick<App.Locals, 'user'>,
 	operation: FoundationOperation
 ) {
+	if (operation === 'RESET_DORIAN_LU') throw new FoundationDenied();
 	return resolve(locals, operation, true);
 }
 // Repository-only entry. Rechecks state/epoch under lock, including reads and delayed operations.

@@ -257,3 +257,5 @@ Implemented on `fix/lu-owner-pronoun-repair`. The synthetic regression covers ne
 **Dorian live findings, feature branch.** Reuse the expandable review panels while the worker runs. Check that drafts appear before completion, remain visible during retry backoff and give way to the normal review after save. The additive migration adds an encrypted preview column. Roll back the app with the column in place.
 
 **Broker evidence repair, feature branch.** Allow one scoped wording repair before withholding an entire topic. Keep original topic identity and evidence boundaries, and recheck repaired paragraphs against the source and original draft. Verify recovery and continued holds using synthetic examples. No migration or setting change. Hosted verification remains pending.
+
+**Dorian Dev reset, feature branch.** Show revision or empty state in Operator Tools. Reset under the Foundation account lock and remove only the self-understanding graph and Dorian review drafts. Verify that source transcript review still works and the next import creates v1. No schema migration. Hosted verification is pending.

@@ -133,6 +133,10 @@ function luOperationAllowed(mode: Boundary['mode'], model: string, op: string, a
 			return (reads.has(op) && [...graphReads, ...luModels].includes(model)) ||
 				(op === 'create' && [...sourceModels.slice(2), ...statementModels, ...luSnapshotModels,
 					'FoundationLuMeaningOrigin', 'FoundationLuApproval'].includes(model));
+		case 'RESET_DORIAN_LU':
+			// Writes are confined to the derived records. Sources and subjects are read only.
+			return (reads.has(op) && ['FoundationSubject', ...luModels, ...statementModels].includes(model)) ||
+				(op === 'deleteMany' && [...luModels, ...statementModels].includes(model));
 		case 'READ_LU':
 			return reads.has(op) && [...graphReads.filter(name => name !== presentationModel), 'FoundationLuMeaningOrigin'].includes(model);
 		default:

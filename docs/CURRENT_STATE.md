@@ -394,3 +394,5 @@ The Dorian review progress branch adds live worker stages and safe error codes t
 The Dorian live findings branch publishes encrypted stage previews to the private operator review between model steps. A timeout keeps the latest previews visible while the worker waits to retry. Broker audit requests have up to 90 seconds within the existing overall deadline. Hosted verification is pending. Apply the additive live findings migration with the release.
 
 The Broker evidence repair branch gives topics with scoped evidence findings one wording repair and an independent evidence recheck before applying the existing hold policy. Hosted verification is pending. No migration is required.
+
+Operator Tools now links to the signed-in owner's current Dorian Living Understanding. Dev owners can explicitly reset its saved revisions and derived evidence while retaining source transcripts. The reset is account-scoped and refuses an active conversation or a stale revision confirmation. The legacy operator tiles for People and understanding, conversation monitor, review inbox and telephone reviews were removed from this index. No migration is needed.

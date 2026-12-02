@@ -1134,6 +1134,47 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
     assert.ok(importedReview.appliedAnalysis.some(panel => panel.heading === 'Final proposed Living Understanding v1'));
     assert.equal(importedReview.history[0].topics[0].title,'Marketing collaborator');
 
+    // Reset the signed-in owner's Dorian LU, then create a fresh v1 from a new import.
+    const resetRoute = await vite.ssrLoadModule('/src/routes/operator/living-understanding/+page.server.ts');
+    const resetUrl = new URL('/operator/living-understanding', importUrl);
+    const resetPage = { locals: devOwner, url: resetUrl, setHeaders() {} };
+    const beforeReset = await resetRoute.load(resetPage);
+    assert.equal(beforeReset.current.revision, 1);
+    const resetEvent = (fields, locals = devOwner) => ({
+      ...resetPage, locals,
+      request: new Request(resetUrl, { method: 'POST', headers: { origin: resetUrl.origin },
+        body: new URLSearchParams(fields) })
+    });
+    const confirmation = { confirm: 'yes', revision: beforeReset.current.revisionId };
+    assert.equal((await resetRoute.actions.reset(resetEvent({ ...confirmation, confirm: '' }))).status, 400);
+    assert.equal((await resetRoute.actions.reset(resetEvent({ ...confirmation, revision: randomUUID() }))).status, 409);
+    await assert.rejects(resetRoute.actions.reset(resetEvent(confirmation, { ...participant, env: 'dev' })), status(404));
+    await assert.rejects(resetRoute.actions.reset(resetEvent(confirmation, owner)), status(404));
+    const otherRevisions = await count('FoundationLuRevision');
+    // Earlier cases intentionally leave some call sessions unfinished.
+    await db.query('UPDATE "DorianFoundationCall" SET state = $1 WHERE "ownerUserId" = $2 AND state IN ($3, $4)',
+      ['INCOMPLETE', devOwner.user.id, 'QUEUED', 'AWAITING_TERMS']);
+    const queuedReplay = await redirectTo(importRoute.actions.importTranscript(submitImport({ ...mapping, importId: randomUUID() })));
+    assert.equal((await resetRoute.actions.reset(resetEvent(confirmation))).status, 409);
+    // Make this fixture's deliberately blocked replay a terminal job before testing reset.
+    await db.query('UPDATE "DorianFoundationCall" SET state = $1 WHERE id = $2',
+      ['FAILED', queuedReplay.pathname.split('/').at(-1)]);
+    await redirectTo(resetRoute.actions.reset(resetEvent(confirmation)));
+    assert.equal((await resetRoute.load(resetPage)).current, null);
+    assert.equal(await count('FoundationLuRevision'), otherRevisions - 1);
+    const oldReview = await operator.load({locals:devOwner,url:new URL(imported.pathname,importUrl),params:{id:importJobId},setHeaders() {}});
+    assert.deepEqual(oldReview.conversation.turns, importedReview.conversation.turns);
+    assert.deepEqual(oldReview.history, []);
+    const freshImport = await redirectTo(importRoute.actions.importTranscript(submitImport({ ...mapping, importId: randomUUID() })));
+    const freshJobId = freshImport.pathname.split('/').at(-1);
+    const freshJob = (await db.query('SELECT * FROM "DorianFoundationCall" WHERE id=$1',[freshJobId])).rows[0];
+    await makeCallDue(freshJob.conversationId);
+    await processDorianFoundationCall(async()=>assert.fail('An import must not fetch a provider transcript.'));
+    const afterReplay = await resetRoute.load(resetPage);
+    assert.equal(afterReplay.current.revision, 1);
+    assert.notEqual(afterReplay.current.revisionId, beforeReset.current.revisionId);
+
+
 	} finally {
 		await browser?.close();
 		globalThis.fetch = previousFetch;

@@ -913,6 +913,81 @@ export function readLuRevision(
 export const reviewGroups = ['self', 'person', 'relationship'] as const;
 export type ReviewGroup = typeof reviewGroups[number];
 
+// The operator page reads the signed-in account's own Dorian perspective.
+export function readOwnDorianUnderstanding(access: FoundationAccess) {
+	return withFoundationAccess(access, 'READ_LU', async tx => {
+		const self = await tx.foundationSubject.findFirst({
+			where: { selfUserId: access.ownerUserId, kind: 'PERSON', state: 'ACTIVE' },
+			select: { id: true }
+		});
+		if (!self) throw new FoundationDenied();
+		const perspectiveId = dorianLuPerspectiveId(access);
+		const { revision } = await streamHead(tx, { subjectId: self.id, perspectiveId });
+		if (!revision) return null;
+		const snapshot = await readRevision(tx, access, { subjectId: self.id, perspectiveId });
+		return { revision: revision.revisionNumber, revisionId: revision.id, topics: snapshot?.topics ?? [] };
+	});
+}
+
+export function resetOwnDorianUnderstanding(access: FoundationAccess, expectedRevision: string) {
+	return withFoundationAccess(access, 'RESET_DORIAN_LU', async tx => {
+		const { ownerUserId, vaultId, epoch } = access;
+		const account = await tx.user.findUnique({ where: { id: ownerUserId }, select: { role: true } });
+		if (account?.role !== 'owner') throw new FoundationDenied();
+		const self = await tx.foundationSubject.findFirst({
+			where: { selfUserId: ownerUserId, kind: 'PERSON', state: 'ACTIVE' }, select: { id: true }
+		});
+		if (!self) throw new FoundationDenied();
+		const perspectiveId = dorianLuPerspectiveId(access);
+		const { stream, revision } = await streamHead(tx, { subjectId: self.id, perspectiveId });
+		if (!stream || revision?.id !== expectedRevision) throw new FoundationConflict();
+
+		// The account lock is shared with call admission and candidate application.
+		const calls = await tx.dorianFoundationCall.findMany({
+			where: { ownerUserId, vaultId, epoch, subjectId: self.id },
+			select: { id: true, sourceId: true, state: true }
+		});
+		if (calls.some(call => call.state === 'QUEUED' || call.state === 'AWAITING_TERMS'))
+			throw new FoundationConflict();
+		const streamId = stream.id;
+		const revisions = await tx.foundationLuRevision.findMany({ where: { streamId }, select: { id: true, approvalId: true } });
+		const versions = await tx.foundationLuTopicVersion.findMany({ where: { streamId }, select: { id: true } });
+		// The Dorian perspective is dedicated to its generated self-understanding.
+		const statements = await tx.foundationStatement.findMany({ where: { perspectiveId }, select: { id: true } });
+		const statementIds = statements.map(statement => statement.id);
+		const meaningVersions = await tx.foundationStatementVersion.findMany({
+			where: { statementId: { in: statementIds } }, select: { id: true }
+		});
+		const meaningIds = meaningVersions.map(meaning => meaning.id);
+		await tx.foundationLuRevisionTopic.deleteMany({ where: { streamId } });
+		await tx.foundationLuTopicMeaning.deleteMany({ where: { topicVersionId: { in: versions.map(version => version.id) } } });
+		await tx.foundationLuTopicVersion.deleteMany({ where: { streamId } });
+		await tx.foundationLuRevision.deleteMany({ where: { streamId } });
+		await tx.foundationLuTopic.deleteMany({ where: { streamId } });
+		await tx.foundationLuStream.deleteMany({ where: { id: streamId } });
+		await tx.foundationLuApproval.deleteMany({ where: { id: { in: revisions.map(row => row.approvalId) } } });
+		await tx.foundationLuMeaningOrigin.deleteMany({ where: { statementVersionId: { in: meaningIds } } });
+		await tx.foundationSupport.deleteMany({ where: { outputVersionId: { in: meaningIds } } });
+		await tx.foundationStatementSubject.deleteMany({ where: { statementVersionId: { in: meaningIds } } });
+		await tx.foundationStatementVersion.deleteMany({ where: { id: { in: meaningIds } } });
+		await tx.foundationStatement.deleteMany({ where: { id: { in: statementIds } } });
+		// Retire review drafts so an old proposal cannot be approved into the new LU.
+		const sourceIds = calls.flatMap(call => call.sourceId ? [call.sourceId] : []);
+		const candidates = await tx.foundationLuCandidate.findMany({
+			where: { sourceId: { in: sourceIds } }, select: { id: true }
+		});
+		const candidateIds = candidates.map(candidate => candidate.id);
+		const retainedApprovals = await tx.foundationLuApproval.findMany({
+			where: { candidateId: { in: candidateIds } }, select: { candidateId: true }
+		});
+		await tx.foundationLuCandidate.deleteMany({ where: { id: { in: candidateIds, notIn: retainedApprovals.map(row => row.candidateId) } } });
+		await tx.dorianFoundationCall.updateMany({
+			where: { id: { in: calls.map(call => call.id) }, ownerUserId, vaultId, epoch },
+			data: { candidateId: null, analysisFindingsEnc: null }
+		});
+	});
+}
+
 export function readDorianContinuity(access: FoundationAccess) {
 	if (!access.dorian) throw new FoundationDenied();
 	return withFoundationAccess(access, 'READ_LU', async (tx) => {

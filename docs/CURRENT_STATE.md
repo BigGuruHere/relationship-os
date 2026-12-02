@@ -404,3 +404,5 @@ The Broker citation repair branch flags out-of-topic citations before candidate 
 On the exact-evidence feature branch, a mismatched quote enters automatic repair while the affected topic and source turn are still known. For a new or expanded topic with a persistent citation problem, the assessment can rebuild the paragraph from the other meanings and independently check it. Held details remain visible in private review. Hosted replay is pending.
 
 The discovery hold fix on a feature branch accepts up to 24 initial Broker areas. Individual invalid areas and operational details appear in private review while supported areas continue. Hosted replay pending. No migration.
+
+Broker participant wording fix on a feature branch. Unsupported participant pronouns can enter the topic repair and evidence recheck even when reported across the draft. Hosted verification pending.

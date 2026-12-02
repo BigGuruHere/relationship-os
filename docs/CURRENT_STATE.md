@@ -400,3 +400,5 @@ Operator Tools now links to the signed-in owner's current Dorian Living Understa
 Dev owners can rerun a completed analysis from their own Dorian conversation review. The worker reuses the saved transcript and compares it with the current Living Understanding, including a fresh baseline after a reset. No migration is required.
 
 The Broker citation repair branch flags out-of-topic citations before candidate assembly. Affected topics get the existing focused repair and recheck. Other checked topics can still be saved if the citation cannot be repaired. The private operator review shows the topic and turn references. Hosted verification is pending. No migration.
+
+On the exact-evidence feature branch, a mismatched quote enters automatic repair while the affected topic and source turn are still known. For a new or expanded topic with a persistent citation problem, the assessment can rebuild the paragraph from the other meanings and independently check it. Held details remain visible in private review. Hosted replay is pending.

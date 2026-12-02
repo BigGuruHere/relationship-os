@@ -1165,11 +1165,18 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
     const oldReview = await operator.load({locals:devOwner,url:new URL(imported.pathname,importUrl),params:{id:importJobId},setHeaders() {}});
     assert.deepEqual(oldReview.conversation.turns, importedReview.conversation.turns);
     assert.deepEqual(oldReview.history, []);
-    const freshImport = await redirectTo(importRoute.actions.importTranscript(submitImport({ ...mapping, importId: randomUUID() })));
-    const freshJobId = freshImport.pathname.split('/').at(-1);
-    const freshJob = (await db.query('SELECT * FROM "DorianFoundationCall" WHERE id=$1',[freshJobId])).rows[0];
-    await makeCallDue(freshJob.conversationId);
-    await processDorianFoundationCall(async()=>assert.fail('An import must not fetch a provider transcript.'));
+    assert.equal(oldReview.canReplay, true);
+    const rerunUrl = new URL(imported.pathname, importUrl);
+    const rerun = () => operator.actions.retry({
+      locals: devOwner, url: rerunUrl, params: { id: importJobId },
+      request: new Request(rerunUrl, { method: 'POST', headers: { origin: rerunUrl.origin } })
+    });
+    const sourceCount = await count('FoundationSource');
+    await redirectTo(rerun());
+    assert.equal((await rerun()).status, 409);
+    await makeCallDue(importJob.conversationId);
+    await processDorianFoundationCall(async()=>assert.fail('A replay must reuse the stored transcript.'));
+    assert.equal(await count('FoundationSource'), sourceCount);
     const afterReplay = await resetRoute.load(resetPage);
     assert.equal(afterReplay.current.revision, 1);
     assert.notEqual(afterReplay.current.revisionId, beforeReset.current.revisionId);

@@ -48,8 +48,11 @@
   {/if}
 </section>
 <ConversationLuReview {data} {form} appliedAnalysis={data.appliedAnalysis ?? data.liveFindings} operator />
-{#if data.canRetry}
+{#if data.canRetry || data.canReplay}
 	<form class="container" style="max-width: 48rem" method="POST" action="?/retry">
-		<button class="btn" type="submit">Queue analysis again</button>
+		{#if data.canReplay}
+			<p>This runs the saved transcript against your current Living Understanding. After a reset, it can create revision 1.</p>
+		{/if}
+		<button class="btn" type="submit">{data.canReplay ? 'Run analysis again' : 'Queue analysis again'}</button>
 	</form>
 {/if}

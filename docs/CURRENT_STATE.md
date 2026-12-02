@@ -396,3 +396,5 @@ The Dorian live findings branch publishes encrypted stage previews to the privat
 The Broker evidence repair branch gives topics with scoped evidence findings one wording repair and an independent evidence recheck before applying the existing hold policy. Hosted verification is pending. No migration is required.
 
 Operator Tools now links to the signed-in owner's current Dorian Living Understanding. Dev owners can explicitly reset its saved revisions and derived evidence while retaining source transcripts. The reset is account-scoped and refuses an active conversation or a stale revision confirmation. The legacy operator tiles for People and understanding, conversation monitor, review inbox and telephone reviews were removed from this index. No migration is needed.
+
+Dev owners can rerun a completed analysis from their own Dorian conversation review. The worker reuses the saved transcript and compares it with the current Living Understanding, including a fresh baseline after a reset. No migration is required.

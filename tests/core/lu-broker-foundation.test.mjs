@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assessBrokerConversation } from '../../src/lib/server/livingUnderstanding/brokerAssessment.ts';
+import { foundationCallInitiation } from '../../src/lib/server/integrations/elevenlabs/foundationCallContext.ts';
 import { initialFixture } from './fixtures/lu/conversations.mjs';
 
 const first = 'The participant enjoys creative work with other people.';
@@ -189,6 +190,69 @@ test('three calls create, expand and add distinct topics while preserving earlie
 	assert.equal(expanded.prose, second);
 	assert.deepEqual(expanded.retainedMeaningVersionIds, ['meaning-v1']);
 	assert.equal(v2.candidate.meanings[0].evidence[0].sourceVersionId, 'second-call');
+
+	// Replay a correction and a genuinely new interest together on the second call.
+	const corrected = 'The participant prefers creative work alone.';
+	const hobby = 'The participant enjoys birdwatching.';
+	const correction = input('I meant I prefer creative work alone. I also enjoy birdwatching.');
+	correction.prior = [{ ...next.prior[0], sourceAt: '2026-10-01T00:00:00Z' }];
+	correction.packet.source.occurredAt = '2026-10-02T00:00:00Z';
+	correction.packet.baselines = next.packet.baselines;
+	correction.packet.source.versionId = 'correction-call';
+	const correctedEvidence = evidence(corrected);
+	correctedEvidence.meanings.push({ ...evidence(hobby).meanings[0], topicIndex: 1 });
+	correctedEvidence.retirements.push({
+		topicIndex: 0,
+		meaning: 'P1M1',
+		reason: 'Explicit correction'
+	});
+	const revised = await assessBrokerConversation(
+		correction,
+		model([
+			{
+				topicEffects: [{ ...impact.topicEffects[0], effect: 'SUPERSEDED' }],
+				newTopics: [
+					{
+						realm: 'Hobbies',
+						topicName: 'Birdwatching',
+						reason: 'Distinct interest.',
+						temporalScope: 'CURRENT',
+						relevantTurnIds: ['T1']
+					}
+				]
+			},
+			{ revisedUnderstanding: corrected },
+			{ revisedUnderstanding: hobby },
+			{
+				topicResults: [
+					{ ...boundary.topicResults[0], finalUnderstanding: corrected },
+					{ ref: 'NEW:0', status: 'PASS', reason: 'Distinct interest.', finalUnderstanding: hobby }
+				]
+			},
+			correctedEvidence
+		]),
+		allow
+	);
+	const current = revised.candidate.streams[0].topics;
+	assert.deepEqual(current[0].retiredMeanings, [
+		{ versionId: 'meaning-v1', reason: 'Explicit correction' }
+	]);
+	assert.deepEqual(current[0].retainedMeaningVersionIds, []);
+	assert.equal(current[0].previousVersionId, 'topic-v1');
+	for (const channel of ['WEB', 'TELEPHONE']) {
+		const call = foundationCallInitiation({
+			channel,
+			topics: current,
+			returning: true,
+			name: '',
+			lastCallAt: '',
+			lastCallSummary: ''
+		});
+		assert.deepEqual(
+			JSON.parse(call.dynamicVariables.living_understanding).map((t) => t.prose),
+			[corrected, hobby]
+		);
+	}
 
 	// A later source with an unrelated enduring area should leave the prior topic intact.
 	const third = input('I like repairing mechanical clocks on Saturdays.');
@@ -441,6 +505,53 @@ for (const repairSucceeds of [true, false]) {
 				result.candidate.streams[0].topics.map((topic) => topic.title),
 				repairSucceeds ? ['Creative work', 'Clock repair'] : ['Creative work']
 			);
+		}
+	);
+}
+
+for (const repaired of [true, false]) {
+	test(
+		'an inexact quote ' +
+			(repaired
+				? 'recovers from the original turn'
+				: 'preserves a sibling meaning within its topic'),
+		async () => {
+			const source = input('I enjoy creative work with other people. I might try film.');
+			const film = 'The participant might try film.';
+			const paragraph = first + ' ' + film;
+			const structural = JSON.parse(JSON.stringify(review()).replaceAll(first, paragraph));
+			const broken = evidence(first);
+			broken.meanings.push({
+				...evidence(film).meanings[0],
+				evidence: [{ turnId: 'T1', quote: 'I might make films.', role: 'SUPPORTS' }]
+			});
+			const fixed = structuredClone(broken);
+			fixed.meanings[1].evidence[0].quote = null;
+			const result = await assessBrokerConversation(
+				source,
+				model([
+					discovery,
+					{ ...writing, revisedUnderstanding: paragraph },
+					structural,
+					broken,
+					{ topics: [{ topicIndex: 0, prose: paragraph }] },
+					repaired ? fixed : broken,
+					...(repaired ? [] : [evidence(first)])
+				]),
+				allow
+			);
+			assert.equal(result.candidate.streams[0].topics[0].prose, repaired ? paragraph : first);
+			assert.deepEqual(
+				result.candidate.meanings.map((m) => m.text),
+				repaired ? [first, film] : [first]
+			);
+			assert.ok(result.candidate.meanings.every((m) => m.evidence[0].quote === source.packet.text));
+			if (!repaired)
+				assert.ok(
+					result.provenance.stageReview.some(
+						(p) => p.heading === 'Details held for citation review' && p.items[0].text === film
+					)
+				);
 		}
 	);
 }

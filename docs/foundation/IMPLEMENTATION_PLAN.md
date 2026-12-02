@@ -263,3 +263,5 @@ Implemented on `fix/lu-owner-pronoun-repair`. The synthetic regression covers ne
 **Dorian Dev replay, feature branch.** A Dev owner can queue a fresh run from their completed conversation review. The worker reuses the source with a new analysis key. Verify that a reset followed by replay creates revision 1 without duplicating the transcript or queueing twice. No migration. Hosted verification is pending.
 
 **Broker citation repair, feature branch.** Check topic citation scope before repair and partial review. Verify both successful citation repair and preservation of a separate valid topic when repair fails. No migration or setting change. Hosted verification is pending.
+
+**LUR-4 exact evidence and partial saving, feature branch.** Synthetic tests exercise repaired citations, a persistent mismatch within a single topic, and a later correction plus a new interest projected into web and telephone call context. Replacements of prior beliefs require complete supporting evidence. No migration or configuration change. Rollback is a code revert. Hosted verification remains open.

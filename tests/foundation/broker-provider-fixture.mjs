@@ -1,5 +1,6 @@
 // Synthetic provider responses for the real telephone-to-app database workflow.
 export function brokerProviderFixture(system, prompt, phase) {
+	if (system.startsWith('Repair only the indicated evidence problems')) return { topics: [] };
 	const goal = 'The caller is looking for a marketing collaborator.';
 	const topics =
 		phase === 'dorian-import'

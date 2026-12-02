@@ -235,7 +235,7 @@ test('unsupported final wording is held before candidate persistence', async () 
 	await assert.rejects(
 		assessBrokerConversation(
 			input('I enjoy creative work.'),
-			model([discovery, writing, review(), held]),
+			model([discovery, writing, review(), held, { topics: [] }]),
 			allow
 		),
 		(e) => e.reason === 'BROKER_EVIDENCE_REVIEW'
@@ -302,4 +302,56 @@ test('invalid evidence output names the rejected field without exposing its valu
 	const diagnostic = panels.find((p) => p.heading === 'Evidence response validation');
 	assert.deepEqual(diagnostic.items, [{ title: 'meanings.0.basis', text: 'invalid_value' }]);
 	assert.ok(!JSON.stringify(panels).includes('private invalid value'));
+});
+
+test('a focused evidence repair saves the supported meaning after removing unsupported prose', async () => {
+	// Use a different subject matter from the hosted regression to exercise the general path.
+	const qualified = 'The participant enjoys creative work with other people and may try film.';
+	const held = {
+		...evidence(first),
+		issues: [{ topicIndex: 0, kind: 'LOST_QUALIFICATION', detail: 'Film is only a possibility.' }]
+	};
+	const replies = model([
+		discovery,
+		writing,
+		review(),
+		held,
+		{ topics: [{ topicIndex: 0, prose: qualified }] },
+		evidence(qualified)
+	]);
+	const result = await assessBrokerConversation(
+		input('I enjoy creative work with other people and might try film.'),
+		(request) => {
+			if (request.systemPrompt.includes('originalDraft') && request.userPrompt.includes(qualified))
+				assert.equal(JSON.parse(request.userPrompt).topics[0].originalDraft, first);
+			return replies(request);
+		},
+		allow
+	);
+	assert.equal(result.candidate.streams[0].topics[0].prose, qualified);
+	assert.ok(
+		result.provenance.stageReview.some((panel) => panel.heading === 'Evidence repair preview')
+	);
+});
+
+test('the repaired topic stays held when its recheck catches lost supported meaning', async () => {
+	const issue = {
+		...evidence(first),
+		issues: [{ topicIndex: 0, kind: 'LOST_QUALIFICATION', detail: 'A supported detail was lost.' }]
+	};
+	await assert.rejects(
+		assessBrokerConversation(
+			input('I enjoy creative work with other people.'),
+			model([
+				discovery,
+				writing,
+				review(),
+				issue,
+				{ topics: [{ topicIndex: 0, prose: 'The participant enjoys work.' }] },
+				issue
+			]),
+			allow
+		),
+		(error) => error.reason === 'BROKER_EVIDENCE_REVIEW'
+	);
 });

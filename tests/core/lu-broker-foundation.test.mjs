@@ -575,3 +575,32 @@ test('a larger discovery preserves a supported area after twelve rejected entrie
 	assert.equal(result.candidate.streams[0].topics[0].prose, first);
 	assert.match(panels.find((p) => p.heading === 'Discovery validation').items[0].text, /1 of 13/);
 });
+
+test('a whole-review owner pronoun finding can be repaired alongside an inexact quote', async () => {
+	// The immutable participant turn includes a pronoun referring to another person.
+	const source = input('My sister says she enjoys our creative work. I enjoy it too.');
+	const broken = evidence(first);
+	broken.meanings[0].evidence[0].quote = 'I enjoy creative work.';
+	broken.issues.push({
+		topicIndex: null,
+		kind: 'UNSUPPORTED_OWNER_PRONOUN',
+		detail: 'Owner pronouns were assumed.'
+	});
+	const original = 'He enjoys creative work with his sister.';
+	const fixed = 'The participant enjoys creative work with their sister.';
+	const structural = JSON.parse(JSON.stringify(review()).replaceAll(first, original));
+	const result = await assessBrokerConversation(
+		source,
+		model([
+			discovery,
+			{ ...writing, revisedUnderstanding: original },
+			structural,
+			broken,
+			{ topics: [{ topicIndex: 0, prose: fixed }] },
+			evidence(fixed)
+		]),
+		allow
+	);
+	assert.equal(result.candidate.streams[0].topics[0].prose, fixed);
+	assert.equal(result.candidate.meanings[0].evidence[0].quote, source.packet.text);
+});

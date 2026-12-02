@@ -267,3 +267,5 @@ Implemented on `fix/lu-owner-pronoun-repair`. The synthetic regression covers ne
 **LUR-4 exact evidence and partial saving, feature branch.** Synthetic tests exercise repaired citations, a persistent mismatch within a single topic, and a later correction plus a new interest projected into web and telephone call context. Replacements of prior beliefs require complete supporting evidence. No migration or configuration change. Rollback is a code revert. Hosted verification remains open.
 
 LUR-4 discovery validation follow-up, feature branch. A synthetic 13-area replay verifies that the final supported area reaches the candidate after twelve rejected references. No migration or deployment. Rollback is a code revert.
+
+LUR-4 participant wording repair, feature branch. Synthetic evidence combines a whole-review owner pronoun finding with a misquoted turn. Verify neutral prose and the original source before candidate creation. No migration. Rollback by code revert. Hosted verification pending.

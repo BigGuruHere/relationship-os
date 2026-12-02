@@ -555,3 +555,23 @@ for (const repaired of [true, false]) {
 		}
 	);
 }
+
+test('a larger discovery preserves a supported area after twelve rejected entries', async () => {
+	// Invalid context references must stay outside writing and final evidence.
+	const invalid = { ...discovery.areas[0], relevantTurnIds: ['T999'] };
+	const panels = [];
+	const result = await assessBrokerConversation(
+		input('I enjoy creative work with other people.'),
+		model([
+			{ ...discovery, areas: [...Array(12).fill(invalid), ...discovery.areas] },
+			writing,
+			review(),
+			evidence(first)
+		]),
+		allow,
+		undefined,
+		panels
+	);
+	assert.equal(result.candidate.streams[0].topics[0].prose, first);
+	assert.match(panels.find((p) => p.heading === 'Discovery validation').items[0].text, /1 of 13/);
+});

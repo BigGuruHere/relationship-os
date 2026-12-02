@@ -19,6 +19,8 @@ import {
 	type BrokerTopic
 } from './brokerTypes';
 
+import { AssessmentError } from './semanticAssessment';
+
 export async function brokerInitial(
 	packet: TurnPacket,
 	sourceId: string,
@@ -63,31 +65,53 @@ export async function brokerInitial(
 		}
 	});
 
-	if (!Array.isArray(answer.structured?.areas) || answer.structured.areas.length > 12)
-		throw new Error('Invalid Broker area inventory');
+	// Structural review accepts up to 24 seeds. Never silently truncate a discovery.
+	if (!Array.isArray(answer.structured?.areas))
+		throw new AssessmentError('BROKER_DISCOVERY_MISSING_AREAS');
+	const count = answer.structured.areas.length;
+	if (count > 24) {
+		report('Discovery capacity', [
+			{ title: 'Proposed areas', text: count + ' areas exceed the structural review limit of 24.' }
+		]);
+		throw new AssessmentError('BROKER_DISCOVERY_CAPACITY');
+	}
 	const discovery = validateSemanticDecompositionDraft(
 		answer.structured,
 		[],
 		packet.targetTurns,
-		packet.turns
+		packet.turns,
+		24
 	);
-	if (!discovery.validForReview || discovery.errors.length)
-		throw new Error('Invalid Broker discovery');
+	// Validation retains some rejected entries for inspection. Only carry forward
+	// areas with participant evidence and units whose area links are intact.
+	const areas = discovery.areas.filter((a) => a.evidenceValid);
+	const validIds = new Set(areas.map((a) => a.areaId));
+	const units = discovery.operationalUnits.filter(
+		(u) => u.evidenceValid && u.areaIds.every((id) => validIds.has(id))
+	);
+	if (discovery.errors.length || areas.length !== count) {
+		report('Discovery validation', [
+			{ title: 'Areas retained', text: areas.length + ' of ' + count + ' can proceed to writing.' },
+			...discovery.errors.map((detail) => ({ title: 'Discovery finding', text: detail }))
+		]);
+		if (!areas.length) throw new AssessmentError('BROKER_DISCOVERY_NO_VALID_AREAS');
+	}
+
 	report(
 		'Discovered areas',
-		discovery.areas.map((a) => ({
+		areas.map((a) => ({
 			title: a.label,
 			text: [a.reason, a.relevantTurnIds.join(', ')].join('\n')
 		}))
 	);
 	report(
 		'Operational knowledge',
-		discovery.operationalUnits.map((u) => ({
+		units.map((u) => ({
 			title: u.kind + ' · ' + u.certainty,
 			text: [u.statement, u.operationalReasons.join(', '), u.evidenceTurnIds.join(', ')].join('\n')
 		}))
 	);
-	const groups = consolidateSemanticAreasForRevision(discovery.areas);
+	const groups = consolidateSemanticAreasForRevision(areas);
 	const seeds: Seed[] = [];
 	const turnIds = new Map<string, string[]>();
 	async function writeGroup(group: (typeof groups)[number]) {
@@ -160,7 +184,7 @@ export async function brokerInitial(
 	}
 	if (!seeds.length) return [];
 	// Broker supplies discovered operational knowledge to both the initial review and its repair.
-	const operationalPacket = discovery.operationalUnits.map(
+	const operationalPacket = units.map(
 		({ unitId, kind, certainty, statement, operationalReasons }) => ({
 			unitId,
 			kind,

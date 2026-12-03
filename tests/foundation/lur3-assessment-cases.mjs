@@ -1078,17 +1078,37 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.equal((await finishCall(appId, 'synthetic-agent', 'wrong-signing-key')).status, 401);
 		assert.equal((await finishCall(appId, 'different-agent')).status, 200);
 		assert.equal(await processDorianFoundationCall(async () => assert.fail('Unmatched event made call due.')), false);
-		assert.equal((await (await finishCall(appId, 'synthetic-agent')).json()).status, 'foundation_call_recorded');
-		assert.equal((await finishCall(appId, 'synthetic-agent')).status, 200);
-		assert.equal(await processDorianFoundationCall(async () => ({
-			conversation_id: appContinuation.conversationId, agent_id: 'synthetic-agent', status: 'done',
-			transcript: [{ role: 'agent', message: 'When do you like to catch up?' },
-				{ role: 'user', message: 'Mornings are best for me.' },
-                { role:'user', message:'I prefer a collaborator with documentary experience.' }]
-		})), true);
-		const appRow = (await db.query('SELECT id, state, failures FROM "DorianFoundationCall" WHERE "conversationId"=$1',
-			[appContinuation.conversationId])).rows[0];
-		assert.equal(appRow.state, 'REVIEWED', JSON.stringify(appRow));
+		const appModelFetch = globalThis.fetch;
+		let transcriptFetches = 0;
+		globalThis.fetch = async (url, options) => {
+			if (!String(url).startsWith('https://api.elevenlabs.io/')) return appModelFetch(url, options);
+			assert.equal(String(url), 'https://api.elevenlabs.io/v1/convai/conversations/' + appId + '?format=json');
+			transcriptFetches++;
+			return Response.json({
+				conversation_id: appId, agent_id: 'synthetic-agent', status: 'done',
+				transcript: [{ role: 'agent', message: 'When do you like to catch up?' },
+					{ role: 'user', message: 'Mornings are best for me.' },
+					{ role: 'user', message: 'I prefer a collaborator with documentary experience.' }]
+			});
+		};
+		process.env.APP_ORIGIN = 'https://dev.relish.live';
+		try {
+			assert.equal((await (await finishCall(appId, 'synthetic-agent')).json()).status, 'foundation_call_recorded');
+			assert.equal((await finishCall(appId, 'synthetic-agent')).status, 200);
+			// The webhook must finish the queue job without a call to the poller.
+			let appRow;
+			const deadline = Date.now() + 8_000;
+			do {
+				await new Promise(resolve => setTimeout(resolve, 30));
+				appRow = (await db.query('SELECT state, failures FROM "DorianFoundationCall" WHERE "conversationId"=$1',
+					[appId])).rows[0];
+			} while (appRow.state === 'QUEUED' && !appRow.failures && Date.now() < deadline);
+			assert.equal(appRow.state, 'REVIEWED', JSON.stringify(appRow));
+			assert.equal(transcriptFetches, 1);
+		} finally {
+			process.env.APP_ORIGIN = policyOrigin;
+			globalThis.fetch = appModelFetch;
+		}
 		const appRecall = await launch('automatic-app-recall', activatedParticipant);
 		assert.ok(appRecall.response.initiation);
 		const context = appRecall.response.initiation.dynamicVariables;

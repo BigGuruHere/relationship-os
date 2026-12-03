@@ -8,14 +8,13 @@ import { enqueueCurrentPolicySms, kickQueuedPolicySms } from '$lib/server/core/r
 import { verificationPhone, claimMac, sameMac } from './exchangeCrypto';
 import { dorianTelephoneMobile, resolveDorianTelephoneCaller } from './accountChannels';
 import { dorianConsentVersion, dorianPhoneFirstEnabled, dorianProcessingMessage, dorianProviderWindowMs, foundationDorianPhoneAgent } from './dorianCallConfig';
-import { dorianCallProcessing, prepareDorianCall } from './dorianCalls';
+import { dorianCallProcessing, dorianRegistrationDelay, prepareDorianCall, refreshDorianConfigOnDemand } from './dorianCalls';
 import { FoundationDenied } from './internal';
 import { withDorianTelephoneAccount } from './policy';
 import { readFoundationDorianScenarios } from '../integrations/elevenlabs/dorianControlPlane';
 import { phoneConsentCopy } from '../integrations/elevenlabs/foundationScenarioCopy';
 
 const conversationPattern = /^conv_[a-z0-9_-]{1,235}$/i;
-const registrationDelayMs = 20_000;
 
 function phoneEnvelope(firstMessage: string, dynamicVariables: Record<string, unknown>) {
 	return { type: 'conversation_initiation_client_data', dynamic_variables: dynamicVariables,
@@ -81,7 +80,7 @@ export async function startFoundationTelephoneCall(input: {
 				consentVersion: dorianConsentVersion, runKey: randomUUID(), phoneChannelId: channel.id,
 				phoneChannelGeneration: channel.generation, phonePolicyVersion: policy.version,
 				state: accepted ? 'QUEUED' : 'AWAITING_TERMS',
-				nextAttemptAt: new Date(Date.now() + registrationDelayMs)
+				nextAttemptAt: new Date(Date.now() + dorianRegistrationDelay())
 			} });
 			if (call.state === 'QUEUED' && !accepted) throw new FoundationDenied();
 			return { call, phone };
@@ -106,6 +105,7 @@ export async function startFoundationTelephoneCall(input: {
 		if (smsStatus === 'PENDING') kickQueuedPolicySms();
 		// When published wording is absent, ElevenLabs supplies the opening.
 		// Relish verifies explicit agreement and withholds memory until then.
+		refreshDorianConfigOnDemand();
 		const scenario = await readFoundationDorianScenarios(call.agentId);
 		const copy = phoneConsentCopy(scenario?.scenarios.phoneConsent);
 		return { mode: 'PARTICIPANT' as const, payload: {
@@ -158,7 +158,7 @@ export async function acceptFoundationTelephonePolicy(input: {
 			// conditional write prevents new consent from reactivating a closed call.
 			const activated = await tx.dorianFoundationCall.updateMany({
 				where: { id: call.id, state: 'AWAITING_TERMS' },
-				data: { state: 'QUEUED', nextAttemptAt: new Date(Date.now() + registrationDelayMs) }
+				data: { state: 'QUEUED', nextAttemptAt: new Date(Date.now() + dorianRegistrationDelay()) }
 			});
 			if (!activated.count) return 'UNAUTHORISED';
 			await savePolicyAcceptance(policy, {

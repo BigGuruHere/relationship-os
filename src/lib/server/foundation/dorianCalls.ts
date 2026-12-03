@@ -1,4 +1,6 @@
 import { encrypt } from '$lib/crypto';
+import { AsyncResource } from 'node:async_hooks';
+import { usesDorianEventDispatch } from './dorianDispatchMode.mjs';
 import { randomUUID } from 'node:crypto';
 import { prisma, type AppTransactionClient } from '$lib/db';
 import { fetchElevenLabsConversation } from '$lib/server/integrations/elevenlabs/conversation';
@@ -11,7 +13,7 @@ import { FoundationDenied } from './internal';
 import { runFoundationConversationAssessment } from './luAssessment';
 import { automaticallyApplyDorianLu, readDorianContinuity } from './livingUnderstanding';
 import { foundationCallInitiation, type FoundationCallPurpose } from '../integrations/elevenlabs/foundationCallContext';
-import { readFoundationDorianScenarios } from '../integrations/elevenlabs/dorianControlPlane';
+import { readFoundationDorianScenarios, syncFoundationDorianConfigSnapshots } from '../integrations/elevenlabs/dorianControlPlane';
 import { foundationScenarioCopy } from '../integrations/elevenlabs/foundationScenarioCopy';
 import { resolveDorianCallAccess, withFoundationAccess, type FoundationAccess } from './policy';
 
@@ -40,10 +42,61 @@ export function registerDorianCall(access: FoundationAccess, agentId: string, co
 			data: {
 				ownerUserId: access.ownerUserId, vaultId: access.vaultId, epoch: access.epoch,
 				subjectId: self.id, conversationId, agentId, consentVersion: dorianConsentVersion,
-				runKey: randomUUID(), nextAttemptAt: new Date(Date.now() + 20_000)
+				runKey: randomUUID(), nextAttemptAt: new Date(Date.now() + dorianRegistrationDelay())
 			}
 		});
 	});
+}
+
+// Webhook delivery is the normal wake-up. Allow time for it before checking a
+// registered call whose completion event might never arrive.
+export const dorianRegistrationDelay = () => usesDorianEventDispatch() ? 120_000 : 20_000;
+
+const dispatcher = new AsyncResource('DorianDueCalls');
+let wakeTimer: ReturnType<typeof setTimeout> | undefined;
+let wakeAt = Infinity;
+let draining = false;
+let nextConfigRefresh = 0;
+
+export function refreshDorianConfigOnDemand() {
+	if (!usesDorianEventDispatch() || !foundationDorianAgent() || Date.now() < nextConfigRefresh) return;
+	nextConfigRefresh = Date.now() + 60_000;
+	void syncFoundationDorianConfigSnapshots()
+		.catch(() => console.warn('[Dorian Foundation] Console snapshot refresh failed.'));
+}
+
+export function wakeDorianDispatch(delay = 0) {
+	if (!usesDorianEventDispatch() || !foundationDorianAgent()) return;
+	const dueAt = Date.now() + delay;
+	if (wakeAt <= dueAt) return;
+	wakeAt = dueAt;
+	if (draining) return;
+	clearTimeout(wakeTimer);
+	// Start work outside any request's account or workspace scope.
+	dispatcher.runInAsyncScope(() => {
+		wakeTimer = setTimeout(() => void drainDorianCalls(), Math.max(0, wakeAt - Date.now()));
+		wakeTimer.unref();
+	});
+}
+
+async function drainDorianCalls() {
+	draining = true;
+	wakeAt = Infinity;
+	try {
+		while (await processDorianFoundationCall()) { /* Drain durable due jobs. */ }
+		const next = await prisma.dorianFoundationCall.findFirst({
+			where: { state: 'QUEUED' }, orderBy: { nextAttemptAt: 'asc' }, select: { nextAttemptAt: true }
+		});
+		if (next) wakeDorianDispatch(Math.max(0, next.nextAttemptAt.getTime() - Date.now()));
+	} catch {
+		console.error('[Dorian Foundation] Dispatch failed. Retrying.');
+		wakeDorianDispatch(60_000);
+	} finally {
+		draining = false;
+		const pending = wakeAt;
+		wakeAt = Infinity;
+		if (Number.isFinite(pending)) wakeDorianDispatch(Math.max(0, pending - Date.now()));
+	}
 }
 
 // The signed provider event advances a registered call. The existing worker
@@ -67,6 +120,7 @@ export async function recordFoundationPostCall(conversationId: unknown, agentId:
 			where: { ...unclaimed, state: 'QUEUED', failures: 0, nextAttemptAt: { gt: now } },
 			data: { nextAttemptAt: now }
 		});
+		wakeDorianDispatch();
 	}
 	return true;
 }
@@ -175,10 +229,10 @@ export async function processDorianFoundationCall(fetchConversation = fetchEleve
 }
 
 // Recheck the issued call grant inside the transaction before replacing a queue entry.
-export function requeueDorianAnalysis(access: FoundationAccess, replayState?: 'REVIEWED' | 'NO_CHANGE') {
+export async function requeueDorianAnalysis(access: FoundationAccess, replayState?: 'REVIEWED' | 'NO_CHANGE') {
 	const call = access.dorian;
 	if (!call?.sourceId) throw new FoundationDenied();
-	return withFoundationAccess(access, 'STORE_LU_CANDIDATE', async (tx) => {
+	await withFoundationAccess(access, 'STORE_LU_CANDIDATE', async (tx) => {
 		// A replay runs against the current baseline and must have the account to itself.
 		if (replayState && (access.actorId !== access.ownerUserId ||
 			await dorianCallProcessing(tx, access.ownerUserId, access.vaultId, access.epoch)))
@@ -190,11 +244,14 @@ export function requeueDorianAnalysis(access: FoundationAccess, replayState?: 'R
 		});
 		if (!changed.count) throw new FoundationConflict();
 	});
+	wakeDorianDispatch();
 }
 
 // Only a server-registered, consented call can select the account and private context.
 export async function prepareDorianCall(id: string, purpose?: FoundationCallPurpose) {
 	const access = await resolveDorianCallAccess(id, { kind: 'launch' }, 'READ_LU');
+	refreshDorianConfigOnDemand();
+	wakeDorianDispatch(dorianRegistrationDelay());
 	const topics = await readDorianContinuity(access);
 	const recent = await readDorianRecentConversation(
 		await resolveDorianCallAccess(id, { kind: 'launch' }, 'READ_CONVERSATION'), !dorianAutomaticLuEnabled());

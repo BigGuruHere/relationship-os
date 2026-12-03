@@ -272,4 +272,6 @@ LUR-4 participant wording repair, feature branch. Synthetic evidence combines a 
 
 Dorian post-call delivery, feature branch. Verify signed browser and telephone events schedule the correct Foundation call and preserve retry backoff and legacy routing. Dev acceptance requires real agent delivery, including a browser closed after hang-up. This is the prerequisite to replacing periodic polling with event-driven dispatch and recovery. No migration. Rollback by code revert.
 
+Production Dorian webhook dispatch, feature branch. The Railway production service at `https://app.relish.live` uses the signed post-call path and scheduled pending-job recovery instead of Foundation idle polling. No new variables or migrations. Before production promotion, verify both intended agents use the signed webhook and route to production. Restore the previous runner by reverting this change if needed.
+
 Dorian Dev event dispatch, feature branch. Signed post-call events wake the existing durable processor. Started calls have a delayed fallback when delivery is missing. Operator imports and reruns also wake processing. Verify automatic saving without a poller and idle compute suspension on Dev. There is no migration. Redeploy the previous commit to restore the polling worker.

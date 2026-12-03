@@ -86,7 +86,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 	const env = ['DATING_REVISION_MODEL', 'OPENAI_API_KEY', 'RELISH_FOUNDATION_LU_REVIEW', 'APP_ORIGIN_DEV',
 		'RELISH_FOUNDATION_DORIAN', 'RELISH_FOUNDATION_DORIAN_AGENT_ID', 'RELISH_FOUNDATION_DORIAN_TOOL_SECRET',
 		'RELISH_FOUNDATION_DORIAN_AUTO_LU',
-		'ELEVENLABS_API_KEY', 'APP_ORIGIN', 'RELISH_LEGAL_DOCUMENTS_PUBLISHED',
+		'ELEVENLABS_API_KEY', 'APP_ORIGIN', 'RAILWAY_ENVIRONMENT_ID', 'RELISH_LEGAL_DOCUMENTS_PUBLISHED',
 		'RELISH_PILOT_TERMS_VERSION', 'RELISH_PILOT_CONVERSATIONAL_TERMS', 'RELISH_FOUNDATION_DORIAN_PHONE_AGENT_ID',
 		'DORIAN_PHONE_POLICY_VERSION',
 		'RELISH_CONTROL_PLANE_ENABLED', 'RELISH_CONTROL_PLANE_ENV', 'RELISH_FOUNDATION_DORIAN_CONSOLE',
@@ -95,6 +95,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		'LOGIN_THROTTLE_SECRET', 'SESSION_COOKIE_SECRET', 'SESSION_DAYS'];
 	const previousEnv = Object.fromEntries(env.map((key) => [key, process.env[key]]));
 	delete process.env.RELISH_FOUNDATION_DORIAN_AUTO_LU;
+	delete process.env.RAILWAY_ENVIRONMENT_ID;
 	let phase = 'initial';
 	let beforeResponse;
 	let rejectEdit = false;
@@ -1091,7 +1092,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 					{ role: 'user', message: 'I prefer a collaborator with documentary experience.' }]
 			});
 		};
-		process.env.APP_ORIGIN = 'https://dev.relish.live';
+		process.env.RAILWAY_ENVIRONMENT_ID = 'fixture-production-environment';
 		try {
 			assert.equal((await (await finishCall(appId, 'synthetic-agent')).json()).status, 'foundation_call_recorded');
 			assert.equal((await finishCall(appId, 'synthetic-agent')).status, 200);
@@ -1106,7 +1107,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 			assert.equal(appRow.state, 'REVIEWED', JSON.stringify(appRow));
 			assert.equal(transcriptFetches, 1);
 		} finally {
-			process.env.APP_ORIGIN = policyOrigin;
+			delete process.env.RAILWAY_ENVIRONMENT_ID;
 			globalThis.fetch = appModelFetch;
 		}
 		const appRecall = await launch('automatic-app-recall', activatedParticipant);

@@ -406,3 +406,5 @@ On the exact-evidence feature branch, a mismatched quote enters automatic repair
 The discovery hold fix on a feature branch accepts up to 24 initial Broker areas. Individual invalid areas and operational details appear in private review while supported areas continue. Hosted replay pending. No migration.
 
 Broker participant wording fix on a feature branch. Unsupported participant pronouns can enter the topic repair and evidence recheck even when reported across the draft. Hosted verification pending.
+
+On the Foundation post-call feature branch, a signed ElevenLabs transcript event for a registered app or phone call makes that call immediately eligible for the existing queue. Processing still checks consent and the provider transcript. Hosted verification is pending. The queue still polls, so this stage alone does not reduce idle compute usage.

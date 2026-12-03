@@ -31,16 +31,17 @@ export function currentRelishPolicy() {
   return { version, legalUrl, termsUrl, privacyUrl, published, valid };
 }
 
-// This version is enabled only after the branded pages are live. Use fixed URLs
-// so the caller, SMS and voice acceptance refer to the same published documents.
+// Version the published Dorian documents with their URLs. Keep these exact
+// values when moving configuration into code so existing acceptances match.
 export function currentDorianTelephonePolicy() {
-  const version = process.env.DORIAN_PHONE_POLICY_VERSION ?? '';
-  if (!version) return currentRelishPolicy();
   const legalUrl = 'https://doriankreed.com/legal/';
-  const published = /^dorian-kreed-\d{4}-\d{2}-\d{2}-v\d+$/.test(version);
   return {
-    version, legalUrl, termsUrl: legalUrl + 'terms/', privacyUrl: legalUrl + 'privacy/',
-    published, valid: published
+    version: 'dorian-kreed-2026-11-25-v1',
+    legalUrl,
+    termsUrl: legalUrl + 'terms/',
+    privacyUrl: legalUrl + 'privacy/',
+    published: true,
+    valid: true
   };
 }
 

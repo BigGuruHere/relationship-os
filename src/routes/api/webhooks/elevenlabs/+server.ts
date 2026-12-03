@@ -1,3 +1,4 @@
+import { recordFoundationPostCall } from '$lib/server/foundation/dorianCalls';
 import { finishFoundationTelephoneCall } from '$lib/server/foundation/dorianTelephone';
 import { recordVerifiedVoiceCallEnded } from '$lib/server/core/voiceCallEvents';
 import { conversationalPolicyEnabled, callerHasAcceptedCurrentTerms } from '$lib/server/core/relishCallPolicy';
@@ -107,8 +108,8 @@ export const POST: RequestHandler = async ({ request }) => {
   // session was issued or there is no participant speech.
   const hasParticipantSpeech = Array.isArray(event?.data?.transcript)
     ? event.data.transcript.some((row: any) => row?.role === 'user' && String(row?.message ?? '').trim())
-    : false;
-  if (await finishFoundationTelephoneCall(event?.data?.conversation_id, event?.data?.agent_id, hasParticipantSpeech))
+    : undefined;
+  if (await recordFoundationPostCall(event?.data?.conversation_id, event?.data?.agent_id, hasParticipantSpeech))
     return json({ status: 'foundation_call_recorded' });
 
   // Prefer the signed provider's actual hang-up time so a delayed webhook does
@@ -121,7 +122,7 @@ export const POST: RequestHandler = async ({ request }) => {
   // Stage 8.22.3c: signed provider completion -> one provider-neutral Relish event.
   // Do not wait for transcript ingestion, LU computation or a provider-status GET.
   await recordVerifiedVoiceCallEnded({
-    conversationId: event?.data?.conversation_id, endedAt, hasParticipantSpeech
+    conversationId: event?.data?.conversation_id, endedAt, hasParticipantSpeech: Boolean(hasParticipantSpeech)
   });
 
   // Authenticated empty/abandoned calls are ordinary telephony outcomes, not ingestion failures.

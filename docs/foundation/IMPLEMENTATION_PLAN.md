@@ -269,3 +269,5 @@ Implemented on `fix/lu-owner-pronoun-repair`. The synthetic regression covers ne
 LUR-4 discovery validation follow-up, feature branch. A synthetic 13-area replay verifies that the final supported area reaches the candidate after twelve rejected references. No migration or deployment. Rollback is a code revert.
 
 LUR-4 participant wording repair, feature branch. Synthetic evidence combines a whole-review owner pronoun finding with a misquoted turn. Verify neutral prose and the original source before candidate creation. No migration. Rollback by code revert. Hosted verification pending.
+
+Dorian post-call delivery, feature branch. Verify signed browser and telephone events schedule the correct Foundation call and preserve retry backoff and legacy routing. Dev acceptance requires real agent delivery, including a browser closed after hang-up. This is the prerequisite to replacing periodic polling with event-driven dispatch and recovery. No migration. Rollback by code revert.

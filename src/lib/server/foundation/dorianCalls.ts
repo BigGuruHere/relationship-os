@@ -46,6 +46,31 @@ export function registerDorianCall(access: FoundationAccess, agentId: string, co
 	});
 }
 
+// The signed provider event advances a registered call. The existing worker
+// owns transcript validation, consent, leases and retry backoff.
+export async function recordFoundationPostCall(conversationId: unknown, agentId: unknown, hasSpeech: boolean | undefined) {
+	if (typeof conversationId !== 'string' || !/^conv_[a-z0-9_-]{1,235}$/i.test(conversationId)) return false;
+	const call = await prisma.dorianFoundationCall.findUnique({
+		where: { conversationId }, select: { id: true, agentId: true }
+	});
+	if (!call) return false;
+	// Consume known Foundation IDs even on mismatch to prevent a legacy import.
+	if (agentId !== call.agentId || hasSpeech === undefined) return true;
+	const unclaimed = { id: call.id, sourceId: null, lease: null };
+	await prisma.dorianFoundationCall.updateMany({
+		where: { ...unclaimed, state: hasSpeech ? 'AWAITING_TERMS' : { in: ['AWAITING_TERMS', 'QUEUED'] } },
+		data: { state: 'INCOMPLETE' }
+	});
+	if (hasSpeech) {
+		const now = new Date();
+		await prisma.dorianFoundationCall.updateMany({
+			where: { ...unclaimed, state: 'QUEUED', failures: 0, nextAttemptAt: { gt: now } },
+			data: { nextAttemptAt: now }
+		});
+	}
+	return true;
+}
+
 const unconnectedLaunchWindowMs = 2 * 60_000;
 const retryableAssessment = new Set(['MODEL_TIMEOUT', 'MODEL_UNAVAILABLE', 'MODEL_FAILURE', 'MODEL_ERROR']);
 

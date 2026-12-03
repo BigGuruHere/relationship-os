@@ -2,7 +2,7 @@ import { brokerProviderFixture } from './broker-provider-fixture.mjs';
 // Runs inside the disposable LUR-2 fixture and exercises the real model gateway
 // through a synthetic transport. All repository operations use the guarded client.
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { reviewBrowser } from '../browser/lu-review-forms.mjs';
 
 function turnCapture(id, date, text) {
@@ -732,6 +732,22 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 			await db.query('UPDATE "DorianFoundationCall" SET "nextAttemptAt"=$1 WHERE "conversationId"=$2',
 				[new Date(0), conversationId]);
 		}
+		async function finishCall(conversationId, agentId, signingKey = 'synthetic-post-call-secret') {
+			const postCall = await vite.ssrLoadModule('/src/routes/api/webhooks/elevenlabs/+server.ts');
+			const url = new URL('/api/webhooks/elevenlabs', origin);
+			const body = JSON.stringify({ type: 'post_call_transcription', data: {
+				conversation_id: conversationId, agent_id: agentId,
+				transcript: [{ role: 'user', message: 'Fixture participant speech.' }]
+			} });
+			const timestamp = Math.floor(Date.now() / 1000);
+			const signature = createHmac('sha256', signingKey).update(timestamp + '.' + body).digest('hex');
+			return postCall.POST({request: new Request(url, {
+				method: 'POST', headers: {'elevenlabs-signature': 't=' + timestamp + ',v0=' + signature}, body
+			})});
+		}
+		process.env.ELEVENLABS_POST_CALL_WEBHOOK_SECRET = 'synthetic-post-call-secret';
+		process.env.ELEVENLABS_WEBHOOK_MAX_AGE_SECONDS = '300';
+
 		async function memory(conversationId, secret = 'synthetic-tool-secret') {
 			const url = new URL('/api/webhooks/elevenlabs/tools/foundation-memory', origin);
 			return tool.POST({ url, locals: { env: 'prod' }, request: new Request(url, {
@@ -988,7 +1004,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 			privacyUrl: 'https://doriankreed.com/legal/privacy/'
 		}]);
 		assert.equal((await startTelephone('conv_phone_first_busy')).mode, 'PROCESSING_ONLY');
-		await makeCallDue(phoneVars.conversation_id);
+		assert.equal((await (await finishCall(phoneVars.conversation_id, 'synthetic-phone-agent')).json()).status, 'foundation_call_recorded');
 		process.env.RELISH_FOUNDATION_DORIAN_AUTO_LU = 'YES';
 		phase = 'dorian-mixed';
 		const collaboratorQuote = 'I am looking for a marketing collaborator.';
@@ -1055,7 +1071,15 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.doesNotMatch(JSON.stringify(appContinuation.response.initiation.dynamicVariables), /equity/i);
 		assert.equal(appContinuation.response.initiation.dynamicVariables.last_call_summary, '');
 		phase = 'initial';
-		await makeCallDue(appContinuation.conversationId);
+		// The provider event reaches the shared queue without a browser callback.
+		const appId = appContinuation.conversationId;
+		await db.query('UPDATE "DorianFoundationCall" SET "nextAttemptAt"=$1 WHERE "conversationId"=$2',
+			[new Date(Date.now() + 600_000), appId]);
+		assert.equal((await finishCall(appId, 'synthetic-agent', 'wrong-signing-key')).status, 401);
+		assert.equal((await finishCall(appId, 'different-agent')).status, 200);
+		assert.equal(await processDorianFoundationCall(async () => assert.fail('Unmatched event made call due.')), false);
+		assert.equal((await (await finishCall(appId, 'synthetic-agent')).json()).status, 'foundation_call_recorded');
+		assert.equal((await finishCall(appId, 'synthetic-agent')).status, 200);
 		assert.equal(await processDorianFoundationCall(async () => ({
 			conversation_id: appContinuation.conversationId, agent_id: 'synthetic-agent', status: 'done',
 			transcript: [{ role: 'agent', message: 'When do you like to catch up?' },

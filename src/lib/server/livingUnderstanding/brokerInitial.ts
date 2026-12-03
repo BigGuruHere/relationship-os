@@ -119,9 +119,12 @@ export async function brokerInitial(
 		const topicTurns = packet.targetTurns.filter((turn) => group.relevantTurnIds.includes(turn.id));
 		const topicContext = renderTurns(topicTurns);
 		const boundaryReasons: string[] = group.reasons;
-		const excludedAreaSummaries = groups
-			.filter((other) => other !== group)
-			.map((other) => other.realm + ' / ' + other.topicName);
+		// Broker's writers use the reasons for nearby areas to keep shared turns in scope.
+		const ownAreas = new Set(group.sourceAreaIds);
+		const excludedAreaSummaries = areas
+			.filter((area) => !ownAreas.has(area.areaId))
+			.map((area) => area.realm + ' / ' + area.topicName + ': ' + area.reason)
+			.slice(0, 12);
 		const oldText = '[]';
 		const result = await generate<{
 			revisedUnderstanding?: unknown;

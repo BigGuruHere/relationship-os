@@ -480,6 +480,9 @@ for (const repairSucceeds of [true, false]) {
 			const result = await assessBrokerConversation(
 				source,
 				(request) => {
+					if (request.userPrompt.startsWith('SEMANTIC AREA: Work / Creative work')) {
+						assert.match(request.userPrompt, /Work \/ Clock repair: A separate activity\./);
+					}
 					if (request.repair && request.stage === 'compose') {
 						const { topics } = JSON.parse(request.userPrompt);
 						assert.deepEqual(
@@ -555,6 +558,35 @@ for (const repaired of [true, false]) {
 		}
 	);
 }
+
+test('an exact acknowledgement cannot displace a supported meaning in the same paragraph', async () => {
+	const creative = 'I enjoy creative work with other people.';
+	const acknowledgement = 'Okay.';
+	const source = input(creative + '\n' + acknowledgement);
+	source.packet.turns.push({
+		id: 'T2', speakerId: 'owner', start: creative.length + 1, end: source.packet.text.length
+	});
+	source.packet.turns[0].end = creative.length;
+	const unsupported = 'The participant has committed to making a film.';
+	const paragraph = first + ' ' + unsupported;
+	const badEvidence = evidence(first);
+	badEvidence.meanings.push({
+		...evidence(unsupported).meanings[0],
+		evidence: [{ turnId: 'T2', quote: acknowledgement, role: 'SUPPORTS' }]
+	});
+	const result = await assessBrokerConversation(source, model([
+		{ ...discovery, areas: [{ ...discovery.areas[0], relevantTurnIds: ['T1', 'T2'] }] },
+		{ ...writing, revisedUnderstanding: paragraph },
+		JSON.parse(JSON.stringify(review()).replaceAll(first, paragraph)),
+		badEvidence,
+		{ topics: [] },
+		evidence(first)
+	]), allow);
+	assert.equal(result.candidate.streams[0].topics[0].prose, first);
+	assert.deepEqual(result.candidate.meanings.map((meaning) => meaning.evidence[0].quote), [creative]);
+	assert.ok(result.provenance.stageReview.some((panel) => panel.heading === 'Citation validation' &&
+		panel.items.some((item) => item.text.includes('AMBIGUOUS_ASSENT'))));
+});
 
 test('a larger discovery preserves a supported area after twelve rejected entries', async () => {
 	// Invalid context references must stay outside writing and final evidence.

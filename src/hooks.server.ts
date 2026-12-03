@@ -10,7 +10,7 @@
 // - Keep tenant scoping rules elsewhere - this only prepares locals
 // - All IT code is commented and uses normal hyphens
 
-import type { Handle } from '@sveltejs/kit';
+import type { Handle, ServerInit } from '@sveltejs/kit';
 import { error, redirect } from '@sveltejs/kit';
 import { brokerageEnabled, effectiveCapabilities, hasCapability, isBrokeragePath, requiredCapabilityForPath } from '$lib/server/core/capabilities';
 import { inferEnvFromHost, resolveOrigin } from '$lib/env';
@@ -24,6 +24,14 @@ import {
   contextSelectionCookieName,
   resolveContextSpaceForDomain
 } from '$lib/server/core/contextDomain';
+
+import { refreshDorianConfigOnDemand, wakeDorianDispatch } from '$lib/server/foundation/dorianCalls';
+
+export const init: ServerInit = () => {
+  // Recover persisted jobs after restart and populate the published config cache.
+  wakeDorianDispatch();
+  refreshDorianConfigOnDemand();
+};
 
 export const handle: Handle = async ({ event, resolve }) => {
   // Use SvelteKit's matched route so encoded URLs cannot bypass the deployment boundary.

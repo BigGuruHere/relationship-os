@@ -271,3 +271,5 @@ LUR-4 discovery validation follow-up, feature branch. A synthetic 13-area replay
 LUR-4 participant wording repair, feature branch. Synthetic evidence combines a whole-review owner pronoun finding with a misquoted turn. Verify neutral prose and the original source before candidate creation. No migration. Rollback by code revert. Hosted verification pending.
 
 Dorian post-call delivery, feature branch. Verify signed browser and telephone events schedule the correct Foundation call and preserve retry backoff and legacy routing. Dev acceptance requires real agent delivery, including a browser closed after hang-up. This is the prerequisite to replacing periodic polling with event-driven dispatch and recovery. No migration. Rollback by code revert.
+
+Dorian Dev event dispatch, feature branch. Signed post-call events wake the existing durable processor. Started calls have a delayed fallback when delivery is missing. Operator imports and reruns also wake processing. Verify automatic saving without a poller and idle compute suspension on Dev. There is no migration. Redeploy the previous commit to restore the polling worker.

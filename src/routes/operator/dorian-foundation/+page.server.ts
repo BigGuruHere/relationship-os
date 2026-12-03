@@ -1,3 +1,4 @@
+import { wakeDorianDispatch } from '$lib/server/foundation/dorianCalls';
 import { randomUUID } from 'node:crypto';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { prisma } from '$lib/db';
@@ -132,6 +133,7 @@ export const actions: Actions = {
 				},
 				speakers ? new Map(speakers.map((s) => [s.label, s.role])) : undefined
 			);
+			wakeDorianDispatch();
 		} catch (cause) {
 			if (cause instanceof InvalidConversationImport)
 				return fail(400, { importError: cause.message, draft, speakers });

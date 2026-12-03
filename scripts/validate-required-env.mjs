@@ -49,10 +49,11 @@ export function validateRequiredEnvironment(env = process.env) {
     httpsUrl('RELISH_CONTROL_PLANE_URL');
     need('RELISH_CONTROL_PLANE_READ_TOKEN', 32);
     need('RELISH_CONTROL_PLANE_ENV');
-    positiveInteger('RELISH_CONTROL_PLANE_REFRESH_SECONDS');
-    if (env.RELISH_CONTROL_PLANE_REFRESH_SECONDS &&
-        Number(env.RELISH_CONTROL_PLANE_REFRESH_SECONDS) > 3600) {
-      invalid.push('RELISH_CONTROL_PLANE_REFRESH_SECONDS must not exceed 3600');
+    // The console has a one-minute default. Validate an explicit override.
+    if (env.RELISH_CONTROL_PLANE_REFRESH_SECONDS !== undefined) {
+      positiveInteger('RELISH_CONTROL_PLANE_REFRESH_SECONDS');
+      if (Number(env.RELISH_CONTROL_PLANE_REFRESH_SECONDS) > 3600)
+        invalid.push('RELISH_CONTROL_PLANE_REFRESH_SECONDS must not exceed 3600');
     }
     if (!['local', 'dev', 'prod'].includes(env.RELISH_CONTROL_PLANE_ENV)) {
       invalid.push('RELISH_CONTROL_PLANE_ENV must be local, dev or prod');

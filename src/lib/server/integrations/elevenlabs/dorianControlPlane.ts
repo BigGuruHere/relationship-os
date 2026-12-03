@@ -86,9 +86,10 @@ export async function fetchPublishedDorianConfig(providerAgentId?:string): Promi
     throw new Error('[Relish control plane] RELISH_CONTROL_PLANE_ENABLED must be YES or NO.');
   }
   const environment = runtimeEnvironment();
-  const refreshSecondsText = requiredEnv('RELISH_CONTROL_PLANE_REFRESH_SECONDS');
+  // Keep explicit deployment overrides and default to the existing one-minute sync cadence.
+  const refreshSecondsText = process.env.RELISH_CONTROL_PLANE_REFRESH_SECONDS ?? '60';
   const refreshSeconds = Number(refreshSecondsText);
-  if (!Number.isSafeInteger(refreshSeconds) || refreshSeconds < 1 || refreshSeconds > 3600) {
+  if (!/^[1-9]\d*$/.test(refreshSecondsText.trim()) || !Number.isSafeInteger(refreshSeconds) || refreshSeconds > 3600) {
     throw new Error('[Relish control plane] RELISH_CONTROL_PLANE_REFRESH_SECONDS must be between 1 and 3600.');
   }
   const origin = new URL(requiredEnv('RELISH_CONTROL_PLANE_URL'));

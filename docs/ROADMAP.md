@@ -74,8 +74,16 @@ Validate Home to browser call, consented background analysis, operator approval 
 
 ### LU workflow restoration and acceptance (2026-11-17)
 
-The earlier deferral of structural transformations is narrowed by [LUR-5 restoration](foundation/LUR5_WORKFLOW_RESTORATION.md): new draft topic remapping and explicit successive-conversation impact review are implemented on a feature branch. Validate the held product-vision regression and varied multi-call sequences on DEV. Measure supported meaning retention, appropriate no-change results, contradictions, automatic completion and useful next-call continuity before removing routine owner approval. Saved-topic lifecycle restructuring and additional perspectives remain later work.
+LUR-5 restored new draft topic remapping and successive-conversation impact review. The next milestone is hosted DEV validation of automatic saving on both Dorian channels. Replay clean, mixed and no-change calls, followed by calls that build on or revise earlier understanding. Measure useful next-call recall, supported meaning retention, and material held for review. [Workflow restoration](foundation/LUR5_WORKFLOW_RESTORATION.md) · [Automatic saving acceptance](foundation/IMPLEMENTATION_PLAN.md#dorian-automatic-lu-saving).
 
 ## Foundation startup acceptance
 
 Validate first/returning greetings and natural use of startup context on the dedicated DEV agent, then verify two-account isolation and corrected/withdrawn source behavior. The implementation is on `feature/dorian-foundation-call-context`; provider prompt configuration and live acceptance remain pending. Telephone identity linking and production activation remain separate.
+
+### Dorian telephone continuity
+
+Validate app → phone → app in hosted DEV for two existing accounts with verified mobiles, including cross-channel consent, callbacks during processing, and exact source attribution. Replay first call → returning call → verified app activation for phone-first Foundation accounts. Exercise the existing SMS invitation and callback path independently. See [telephone continuity](foundation/DORIAN_TELEPHONE_CONTINUITY.md).
+
+For the Broker integration, hosted Dev acceptance is a first Dorian call followed by a later call on the same Foundation account. Check the private revision, both source histories and the next call's recall, including an update to an existing topic.
+
+Broker parity acceptance uses three conversations on an empty Foundation test account. Compare first-LU discovery and its structural report, incorporation into existing topics on the second source, and creation of a distinct clock-repair topic on the third. Verify eligible revision saving, historical evidence and next-call recall before declaring hosted parity.

@@ -218,6 +218,14 @@ See [workflow restoration](LUR5_WORKFLOW_RESTORATION.md) for reuse decisions, te
 
 Implemented on `feature/dorian-home-and-shared-terms`. Browser and voice reuse current policy acceptance for the same account. Isolated checks exercise reuse in both directions, a later browser session, account separation, stale terms, and cross-origin rejection. The legacy inbound phone path uses provisional caller identities. Hosted browser and QR signup acceptance remain pending. Revert the application changes to roll back. No migration, cohort change or deployment accompanies this stage. See [browser continuity](DORIAN_BROWSER_CONTINUITY.md).
 
+### Dorian automatic LU saving
+
+Implemented on `feature/dorian-automatic-lu` from Development `65d515c5`. The existing worker applies independently audited self-topic candidates with the existing revision transaction. A claim tied to a held topic must pass a separate audit of the retained draft and its dependencies before it can enter continuity. The operator can inspect the saved revision, source evidence and analysis panels.
+
+- **Acceptance** requires a completed phone or browser call to contribute an evidence-linked detail to next-call context without an approval click. Exercise a mixed call with a separate unsupported claim and inspect both startup context fields. Confirm that a no-change call finishes without a new revision.
+- **Rollout** uses `RELISH_FOUNDATION_DORIAN_AUTO_LU=YES` on hosted DEV after review and merge. The flag enables saving and uses audited LU with last-call date and returning status. Hosted model and caller verification are pending.
+- **Migration and rollback** require no Prisma migration. Removing the flag restores the prior approval and recap flow. Saved revisions remain in history.
+
 ### LUR-5 Foundation startup context
 
 Implemented on `feature/dorian-foundation-call-context`: connect existing SDK initiation to approved Foundation LU and a bounded, separately labelled last-call recap. Preserve legacy engines and provenance. No new migration; rollback the app adapter while retaining stored calls. DEV-only cohort unchanged; no merge/deployment or live agent configuration claimed. See DORIAN_BROWSER_CONTINUITY.md for provider setup and acceptance. Validation results are recorded in the PR.
@@ -225,3 +233,48 @@ Implemented on `feature/dorian-foundation-call-context`: connect existing SDK in
 Local validation: 12 focused projection, legacy compatibility and boundary tests passed; all 8 isolated LUR-2/LUR-3 integration tests passed, including the first/returning call, profile name, account isolation, source withdrawal and expired-launch assertions. `npm run check` passed with zero errors/warnings. Providers were simulated; no live API or database was used.
 
 Foundation Dorian production access uses the existing feature switch and canonical origin, including the provider memory endpoint. Production route coverage uses a disposable database and simulated providers. No new migration. Disable the feature switch to roll back activation. Hosted verification pending.
+
+### Dorian phone-first onboarding
+
+- **Conversation wording follow-up:** Foundation calls can use versioned Agent Management copy with channel overrides. Existing consent, account access and routing checks remain in Relish. No migration. [Setup and DEV acceptance](DORIAN_CONSOLE_SCENARIOS.md)
+
+- **Phone policy follow-up:** `feature/dorian-phone-policy` adds a configurable separate Dorian Kreed policy to the existing Foundation telephone SMS and consent flow. It reuses the account, queue and acceptance tables. No migration. Verify the public policy pages before setting the version, then test the SMS and both channels on hosted DEV. [Telephone setup](DORIAN_TELEPHONE_CONTINUITY.md#hosted-dev-setup)
+
+- **Backlog and stage register:** Implemented on `feature/dorian-phone-first` for review. Follow-up to PR #101. Direct calls, voice terms, return recall and verified app activation share Foundation account ownership.
+- **Migration and rollback:** Apply `20261124020000_dorian_phone_first` before enabling `RELISH_DORIAN_PHONE_FIRST`. Disable the flag to roll back intake. Retain stored accounts and provenance. There is no legacy call history import.
+- **Acceptance:** Exercise first-call LU, returning recall and browser-bound verification in disposable tests. Hosted DEV and production verification remain pending. [Setup and replay](DORIAN_TELEPHONE_CONTINUITY.md#phone-first-accounts)
+
+### LUR-4 unsupported owner pronoun repair
+
+Implemented on `fix/lu-owner-pronoun-repair`. The synthetic regression covers neutral owner wording, preservation of another person's pronouns in evidence, restoration of omitted meaning and a clean re-audit within the same run. No migration or cohort change. Reverting the app patch restores the previous prompts and audit behavior. Hosted verification is pending. [Owner review](LUR4_OWNER_REVIEW.md#unsupported-owner-pronouns)
+
+**Broker parity on Foundation, feature branch.** Reuse the Broker first-LU and update paths for automatic app calls, telephone calls and Dev operator imports. Include operational knowledge in the structural prompt and present the validated review sections to the operator. Exercise creation, expansion and a distinct later topic with deterministic provider replies and verify operator access after automatic save. Hosted acceptance uses the same three sources, in order, on an empty isolated account. Compare the meanings, report and next-call recall with Broker v1 through v3. No migration or new setting. Revert the application change for rollback. No hosted cohort has been changed by this branch.
+
+**Dorian Dev import speaker preview, feature branch.** Preview the pasted labels and a sample turn, then confirm User and Agent roles before queueing. The editable timestamp defaults to the current UTC minute. Acceptance covers overriding a suggested role, rejecting incomplete mappings and saving the chosen roles on the private source. Hosted verification is pending. No cohort, settings or schema changes.
+
+**Dorian operator progress, feature branch.** Poll the private review while queued and show the current worker stage and latest error code. An additive migration stores two nullable status fields. Roll back the app with the columns in place. Hosted acceptance remains pending.
+
+**Dorian live findings, feature branch.** Reuse the expandable review panels while the worker runs. Check that drafts appear before completion, remain visible during retry backoff and give way to the normal review after save. The additive migration adds an encrypted preview column. Roll back the app with the column in place.
+
+**Broker evidence repair, feature branch.** Allow one scoped wording repair before withholding an entire topic. Keep original topic identity and evidence boundaries, and recheck repaired paragraphs against the source and original draft. Verify recovery and continued holds using synthetic examples. No migration or setting change. Hosted verification remains pending.
+
+**Dorian Dev reset, feature branch.** Show revision or empty state in Operator Tools. Reset under the Foundation account lock and remove only the self-understanding graph and Dorian review drafts. Verify that source transcript review still works and the next import creates v1. No schema migration. Hosted verification is pending.
+
+**Dorian Dev replay, feature branch.** A Dev owner can queue a fresh run from their completed conversation review. The worker reuses the source with a new analysis key. Verify that a reset followed by replay creates revision 1 without duplicating the transcript or queueing twice. No migration. Hosted verification is pending.
+
+**Broker citation repair, feature branch.** Check topic citation scope before repair and partial review. Verify both successful citation repair and preservation of a separate valid topic when repair fails. No migration or setting change. Hosted verification is pending.
+
+**LUR-4 exact evidence and partial saving, feature branch.** Synthetic tests exercise repaired citations, a persistent mismatch within a single topic, and a later correction plus a new interest projected into web and telephone call context. Replacements of prior beliefs require complete supporting evidence. No migration or configuration change. Rollback is a code revert. Hosted verification remains open.
+
+LUR-4 discovery validation follow-up, feature branch. A synthetic 13-area replay verifies that the final supported area reaches the candidate after twelve rejected references. No migration or deployment. Rollback is a code revert.
+
+LUR-4 participant wording repair, feature branch. Synthetic evidence combines a whole-review owner pronoun finding with a misquoted turn. Verify neutral prose and the original source before candidate creation. No migration. Rollback by code revert. Hosted verification pending.
+
+Dorian post-call delivery, feature branch. Verify signed browser and telephone events schedule the correct Foundation call and preserve retry backoff and legacy routing. Dev acceptance requires real agent delivery, including a browser closed after hang-up. This is the prerequisite to replacing periodic polling with event-driven dispatch and recovery. No migration. Rollback by code revert.
+
+Foundation phone policy configuration, feature branch. Test branded SMS and explicit acceptance with the existing policy identifier and URLs without the environment variable. No schema migration. A code revert restores the original environment-driven selection. Verify the public legal pages and phone consent on Dev before production promotion.
+Production Dorian webhook dispatch, feature branch. The Railway production service at `https://app.relish.live` uses the signed post-call path and scheduled pending-job recovery instead of Foundation idle polling. No new variables or migrations. Before production promotion, verify both intended agents use the signed webhook and route to production. Restore the previous runner by reverting this change if needed.
+
+Dorian Dev event dispatch, feature branch. Signed post-call events wake the existing durable processor. Started calls have a delayed fallback when delivery is missing. Operator imports and reruns also wake processing. Verify automatic saving without a poller and idle compute suspension on Dev. There is no migration. Redeploy the previous commit to restore the polling worker.
+
+Production Dorian configuration cleanup, feature branch. The console refresh setting is optional with a validated override. The release guide records the Git migration delta and the settings needed per enabled channel. No new migration. The actual Railway variable inventory and production migration history remain unverified. Rollback by code revert requires restoring an explicit refresh setting if it was removed.

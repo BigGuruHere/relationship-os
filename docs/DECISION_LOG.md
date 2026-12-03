@@ -112,3 +112,19 @@ Accepted 2026-11-17. Move the Dorian entry point to Home for signed-in Foundatio
 ## 2026-11-17: Reuse call startup transport for Foundation
 
 Accepted: provide first-message guidance, name, purpose, terms and conversational continuity to the current Home Dorian flow. Reuse transport and variable conventions with a Foundation-specific projection rather than merging legacy data or rewriting working adapters. Approved LU and partial source recap remain explicitly separate. No new persistence or production activation.
+
+## Dorian telephone recognition
+
+For the existing-account telephone pilot, use the incoming number to provisionally recognise an active account with a current verified mobile. Use the same Foundation call context, Living Understanding and legal acceptance history for the app and telephone. The app records checkbox acceptance. Telephone uses the policy notice SMS and explicit voice agreement when the current agreement is missing. Caller recognition is scoped to Dorian telephone continuity and does not establish a new account or verified channel. See [telephone continuity](foundation/DORIAN_TELEPHONE_CONTINUITY.md).
+
+### Phone-first Foundation accounts
+
+Accepted 2026-11-24. Provision complete private Foundation roots for a first direct call from a supported mobile in the opted-in pilot. The number provides provisional telephone routing. A browser-bound SMS proof allows email/password activation on that same account and records standard verified-channel assurance. Direct phone calls can use the shared Foundation LU with no transfer of old call history. [Telephone continuity](foundation/DORIAN_TELEPHONE_CONTINUITY.md#phone-first-accounts)
+
+### Use Broker analysis for automatic Dorian learning
+
+Foundation owns the participant, transcript, eligible prior topics, source permissions, revisions and recall. Adapt Broker's first-call discovery, writing and structural validation, and its later-call impact review, to take these inputs directly. The adapter runs with Foundation's private model gateway and validates evidence before saving. It creates no legacy contact or Context Space. Keep operator-review experiments independently available.
+
+### Broker as the reference for Foundation Dorian understanding
+
+Use Broker's first-LU structure and longitudinal topic decisions as the product reference, including its private operator explanations. Foundation supplies identity, source custody, provenance, automatic saving and eligible recall. Keep a distinction between a structural coverage observation and a factual grounding failure that would put unsupported information into recall.

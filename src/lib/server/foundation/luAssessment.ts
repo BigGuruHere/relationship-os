@@ -1,3 +1,5 @@
+import { brokerRequestKey } from '../livingUnderstanding/brokerTypes';
+import { assessBrokerConversation } from '../livingUnderstanding/brokerAssessment';
 import { assessSelfTopics, isSelfTopicPromptVersion, type SelfTopicCheckpoint } from '../livingUnderstanding/selfTopicAssessment';
 // Application orchestration for the internal Foundation assessment operation.
 // The review route grants admission and records the owner decision separately.
@@ -31,7 +33,7 @@ const extractionTimeoutMs = 90_000;
 const modelTimeoutMs = 45_000;
 const assessmentTimeoutMs = 240_000;
 
-function privateAssessmentModel(assessmentDeadline?: AbortSignal): AssessmentModel {
+function privateAssessmentModel(assessmentDeadline?: AbortSignal, extendAuditTimeout = false): AssessmentModel {
 	// Pin the configured rich LU model for all steps of one assessment.
 	let model: string;
 	try {
@@ -40,7 +42,7 @@ function privateAssessmentModel(assessmentDeadline?: AbortSignal): AssessmentMod
 		throw new AssessmentError('MODEL_UNAVAILABLE');
 	}
 	return async (request) => {
-		const timeout = AbortSignal.timeout(request.stage === 'decompose' ? extractionTimeoutMs : modelTimeoutMs);
+		const timeout = AbortSignal.timeout(request.stage === 'decompose' || (extendAuditTimeout && request.stage === 'audit') ? extractionTimeoutMs : modelTimeoutMs);
 		const deadlines = [timeout];
 		if (assessmentDeadline) deadlines.push(assessmentDeadline);
 		if (request.signal) deadlines.push(request.signal);
@@ -52,6 +54,9 @@ function privateAssessmentModel(assessmentDeadline?: AbortSignal): AssessmentMod
 			userPrompt: request.userPrompt,
 			outputSchema: request.outputSchema,
 			signal
+		}).catch(error => {
+			if (timeout.aborted || assessmentDeadline?.aborted) throw new DOMException('Analysis deadline exceeded', 'TimeoutError');
+			throw error;
 		});
 	};
 }
@@ -80,7 +85,7 @@ export async function assessFoundationConversation(
 	personId: string,
 	sourceId: string,
 	requestKey: string,
-	options: { signal?: AbortSignal; sourceVersionId?: string; trace?: AssessmentTrace; stageReview?: AssessmentStagePanel[]; failureReference?: string; method?: 'SELF_TOPICS' } = {}
+	options: { signal?: AbortSignal; sourceVersionId?: string; trace?: AssessmentTrace; stageReview?: AssessmentStagePanel[]; failureReference?: string; method?: 'SELF_TOPICS' | 'BROKER'; allowPartial?: boolean; onStage?: (stage: Parameters<AssessmentModel>[0]['stage'], repair?: boolean) => Promise<void> } = {}
 ) {
 	const prepare = await resolveFoundationAccess(locals, 'PREPARE_LU');
 	const store = await resolveFoundationAccess(locals, 'STORE_LU_CANDIDATE');
@@ -103,7 +108,9 @@ export async function runFoundationConversationAssessment(
 	if (options.sourceVersionId && input.packet.source.versionId !== options.sourceVersionId)
 		throw new FoundationConflict();
 	// Bind retries to the analysis method so earlier drafts cannot resume under a new workflow.
-	const assessmentKey = options.method === 'SELF_TOPICS' ? 'self-topics:' + requestKey : requestKey;
+	const broker = options.method === 'BROKER';
+	if (broker && !store.dorian) throw new FoundationConflict();
+	const assessmentKey = broker ? brokerRequestKey(requestKey) : options.method === 'SELF_TOPICS' ? 'self-topics:' + requestKey : requestKey;
 	const existing = await resumeLuAssessment(store, personId, input, assessmentKey);
 	if (existing) return { candidateId: existing.candidateId, outcome: existing.outcome };
 	// Resume only the consented browser workflow with a compatible server-side checkpoint.
@@ -114,11 +121,15 @@ export async function runFoundationConversationAssessment(
 	let structuralCheckpoint: SelfTopicCheckpoint | undefined;
 	// A bounded repair shares the attempt's overall model deadline.
 	const assessmentDeadline = AbortSignal.timeout(assessmentTimeoutMs);
-	const model = privateAssessmentModel(assessmentDeadline);
+	const configuredModel = privateAssessmentModel(assessmentDeadline, options.method === 'BROKER');
+	const model: AssessmentModel = async (request) => {
+		await options.onStage?.(request.stage, request.repair);
+		return configuredModel(request);
+	};
 	const authorize = () => verifyLuAssessment(prepare, personId, input);
-	const assessment = selfTopics
+	const assessment = broker ? assessBrokerConversation(input, model, authorize, signal, options.stageReview) : selfTopics
 		? assessSelfTopics(input, model, authorize, signal, options.trace, options.stageReview,
-			store.dorian ? { checkpoint, save: (value) => { structuralCheckpoint = value; } } : undefined)
+			store.dorian ? { checkpoint, save: (value) => { structuralCheckpoint = value; }, allowPartial: options.allowPartial } : undefined)
 		: assessConversation(input, model, authorize, signal, options.trace, options.stageReview);
 	const result = await assessment.catch(async (cause: unknown) => {
 		if (cause instanceof AssessmentError && options.stageReview?.length) {

@@ -27,7 +27,7 @@ test('outbound and inbound call paths use published configuration before consent
  assert.match(outbound,/const publishedDorian\s*=\s*await fetchPublishedDorianConfig\(defaultProviderId\);/);
  assert.match(outbound,/const projected = await configureDorianCall/);
  assert.match(outbound,/withConsentGate\(projected\.dynamicVariables, policy\)/);
- assert.match(inbound,/const publishedDorian\s*=\s*await fetchPublishedDorianConfig\(String\(body.agent_id \|\| ''\)\);/);
+ assert.match(inbound,/const publishedDorian\s*=\s*await readPublishedDorianConfigSnapshot\(String\(body.agent_id \|\| ''\)\);/);
  assert.match(inbound,/const phoneProjection = await configureDorianCall/);
  assert.match(inbound,/withConsentGate\(phoneProjection\.dynamicVariables, callPolicy\)/);
  assert.match(inbound,/policyInstructionForCaller\(shared\.userId\)/);
@@ -41,6 +41,10 @@ test('no silent fallback when control plane enabled',()=>{
  const base={ DATABASE_URL:'postgresql://x',SECRET_MASTER_KEY:'a'.repeat(64),SESSION_COOKIE_SECRET:'b'.repeat(32),SESSION_DAYS:'30',LOGIN_THROTTLE_SECRET:'c'.repeat(32),APP_ORIGIN:'https://example.com',RELISH_CONTROL_PLANE_ENABLED:'YES' };
  assert.throws(()=>validateRequiredEnvironment(base),/RELISH_CONTROL_PLANE_URL/);
  assert.throws(()=>validateRequiredEnvironment({...base,RELISH_CONTROL_PLANE_URL:'https://control.example.com',RELISH_CONTROL_PLANE_READ_TOKEN:'d'.repeat(32)}),/RELISH_CONTROL_PLANE_ENV/);
- assert.throws(()=>validateRequiredEnvironment({...base,RELISH_CONTROL_PLANE_URL:'https://control.example.com',RELISH_CONTROL_PLANE_READ_TOKEN:'d'.repeat(32),RELISH_CONTROL_PLANE_ENV:'local'}),/RELISH_CONTROL_PLANE_REFRESH_SECONDS/);
+ const enabled = {...base,RELISH_CONTROL_PLANE_URL:'https://control.example.com',RELISH_CONTROL_PLANE_READ_TOKEN:'d'.repeat(32),RELISH_CONTROL_PLANE_ENV:'local'};
+ assert.doesNotThrow(()=>validateRequiredEnvironment(enabled));
+ for (const override of ['', '0', '1e2', '3601']) {
+  assert.throws(()=>validateRequiredEnvironment({...enabled,RELISH_CONTROL_PLANE_REFRESH_SECONDS:override}),/RELISH_CONTROL_PLANE_REFRESH_SECONDS/);
+ }
  assert.doesNotThrow(()=>validateRequiredEnvironment({...base,RELISH_CONTROL_PLANE_URL:'https://control.example.com',RELISH_CONTROL_PLANE_READ_TOKEN:'d'.repeat(32),RELISH_CONTROL_PLANE_ENV:'local',RELISH_CONTROL_PLANE_REFRESH_SECONDS:'120'}));
 });

@@ -1,3 +1,5 @@
+import { recordFoundationPostCall } from '$lib/server/foundation/dorianCalls';
+import { finishFoundationTelephoneCall } from '$lib/server/foundation/dorianTelephone';
 import { recordVerifiedVoiceCallEnded } from '$lib/server/core/voiceCallEvents';
 import { conversationalPolicyEnabled, callerHasAcceptedCurrentTerms } from '$lib/server/core/relishCallPolicy';
 // PURPOSE: Receive ElevenLabs post-call transcription webhooks into the ContextSpace selected by the stable Relish agent deployment.
@@ -83,6 +85,8 @@ export const POST: RequestHandler = async ({ request }) => {
       const eventSeconds = Number(event?.event_timestamp);
       const endedAt = Number.isFinite(eventSeconds) && eventSeconds > 1_500_000_000 &&
         eventSeconds * 1000 <= Date.now() ? new Date(eventSeconds * 1000) : new Date();
+      if (await finishFoundationTelephoneCall(failedConversationId, event?.data?.agent_id, false))
+        return json({ status: 'foundation_call_incomplete' });
       await recordVerifiedVoiceCallEnded({ conversationId: failedConversationId,
         endedAt, hasParticipantSpeech: false });
       await releasePhoneContinuityWithoutUnderstanding(failedConversationId);
@@ -104,7 +108,10 @@ export const POST: RequestHandler = async ({ request }) => {
   // session was issued or there is no participant speech.
   const hasParticipantSpeech = Array.isArray(event?.data?.transcript)
     ? event.data.transcript.some((row: any) => row?.role === 'user' && String(row?.message ?? '').trim())
-    : false;
+    : undefined;
+  if (await recordFoundationPostCall(event?.data?.conversation_id, event?.data?.agent_id, hasParticipantSpeech))
+    return json({ status: 'foundation_call_recorded' });
+
   // Prefer the signed provider's actual hang-up time so a delayed webhook does
   // not restart the ten-minute continuity window from the delivery time.
   const rawEndTime = event?.data?.metadata?.end_time_unix_secs;
@@ -115,7 +122,7 @@ export const POST: RequestHandler = async ({ request }) => {
   // Stage 8.22.3c: signed provider completion -> one provider-neutral Relish event.
   // Do not wait for transcript ingestion, LU computation or a provider-status GET.
   await recordVerifiedVoiceCallEnded({
-    conversationId: event?.data?.conversation_id, endedAt, hasParticipantSpeech
+    conversationId: event?.data?.conversation_id, endedAt, hasParticipantSpeech: Boolean(hasParticipantSpeech)
   });
 
   // Authenticated empty/abandoned calls are ordinary telephony outcomes, not ingestion failures.

@@ -1,6 +1,7 @@
 // Stage 8.15.4.7g.1: supervise the web application and its opt-in LU worker.
 // Both children inherit exactly this application's environment and DATABASE_URL.
 import { spawn } from 'node:child_process';
+import { usesDorianEventDispatch } from '../src/lib/server/foundation/dorianDispatchMode.mjs';
 import { resolve } from 'node:path';
 import { validateRequiredEnvironment } from './validate-required-env.mjs';
 
@@ -40,7 +41,7 @@ function launchWorker() {
 }
 
 function launchFoundationWorker() {
-  if (stopping || process.env.RELISH_FOUNDATION_DORIAN !== 'YES' ||
+  if (stopping || usesDorianEventDispatch() || process.env.RELISH_FOUNDATION_DORIAN !== 'YES' ||
       !process.env.RELISH_FOUNDATION_DORIAN_AGENT_ID?.trim() ||
       !process.env.RELISH_FOUNDATION_DORIAN_TOOL_SECRET?.trim()) return;
   foundationWorker = spawn(process.execPath, [

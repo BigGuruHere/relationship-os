@@ -9,6 +9,7 @@ type Boundary = {
 	vaultId?: string;
 	mode:
 		| 'ACCOUNT_CHANNEL'
+		| 'DORIAN_PHONE_LOOKUP'
 		| 'EXCHANGE'
 		| 'EXCHANGE_LOOKUP'
 		| 'EXCHANGE_BUDGET'
@@ -132,6 +133,10 @@ function luOperationAllowed(mode: Boundary['mode'], model: string, op: string, a
 			return (reads.has(op) && [...graphReads, ...luModels].includes(model)) ||
 				(op === 'create' && [...sourceModels.slice(2), ...statementModels, ...luSnapshotModels,
 					'FoundationLuMeaningOrigin', 'FoundationLuApproval'].includes(model));
+		case 'RESET_DORIAN_LU':
+			// Writes are confined to the derived records. Sources and subjects are read only.
+			return (reads.has(op) && ['FoundationSubject', ...luModels, ...statementModels].includes(model)) ||
+				(op === 'deleteMany' && [...luModels, ...statementModels].includes(model));
 		case 'READ_LU':
 			return reads.has(op) && [...graphReads.filter(name => name !== presentationModel), 'FoundationLuMeaningOrigin'].includes(model);
 		default:
@@ -261,6 +266,22 @@ export function guardFoundationQuery(model: string | undefined, operation: strin
 		return args;
 	}
 	if (!scope?.ownerUserId) throw new FoundationDenied();
+	// Resolve an exact verified mobile or a phone-first routing record.
+	// Return only routing metadata. Private content still requires an account lock and call proof.
+	if (scope.mode === 'DORIAN_PHONE_LOOKUP') {
+		const where = args?.where;
+		const select = args?.select;
+		const verified = where?.status === 'VERIFIED' && Object.keys(where).length === 3;
+		const phoneFirst = where?.status === 'PENDING' && where.dorianPhoneFirst === true &&
+			Object.keys(where).length === 4;
+		if (model !== 'FoundationAccountChannel' || operation !== 'findMany' ||
+			(!verified && !phoneFirst) || where.type !== 'PHONE' || typeof where.valueHash !== 'string' ||
+			!/^[0-9a-f]{64}$/.test(where.valueHash) || !select ||
+			Object.keys(select).length !== 3 || select.id !== true ||
+			select.ownerUserId !== true || select.generation !== true || args.take !== 2 ||
+			Object.keys(args).length !== 3) throw new FoundationDenied();
+		return args;
+	}
     // Account channels have account custody, never a relationship vault or cross-account lookup.
     if(model.startsWith('FoundationAccountChannel')) {
       if(scope.mode!=='ACCOUNT_CHANNEL' || !['findFirst','findMany','count','create','updateMany','deleteMany'].includes(operation)) throw new FoundationDenied();

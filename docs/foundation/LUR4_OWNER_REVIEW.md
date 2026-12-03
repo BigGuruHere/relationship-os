@@ -150,3 +150,10 @@ PR #86 merged at `5d9f74a1`. A hosted v5 run completed discovery and initial wri
 In v6 on `fix/lu-audit-repair-topic-target`, audit rewrites return prose and supporting meanings. A new topic can also receive a corrected title. Relish carries forward the original topic identity, saved title, effect, time scope and retirement list. Extra provider fields cannot change them. The scoped citations and rebuilt draft still go through validation and the full second audit before owner approval.
 
 Rerun the same transcript in DEV. If an audit requests a rewrite, look for its updated topic and **Audit · Attempt 2**. Open **Supporting evidence** if the result is ready. Hosted replay is pending. No Prisma migration; application rollback leaves approved revisions readable.
+## Private discovery diagnostics
+
+For new self-topic analyses, a held discovery review can show coverage counts, missed owner turn IDs and excerpts, and rejected unresolved mentions alongside their cited source text. On those coverage or mention failures, it also shows the provisional areas and their source turn IDs, so an operator can inspect what discovery produced before full validation. If discovery ends without a valid result, the review identifies topic writing and audit as stages that did not run. The existing bounded automatic correction receives the reported turn IDs without weakening the coverage or exact-text checks. The details use the existing encrypted private review and do not enter operational traces. Previously held runs contain only the diagnostics captured when they ran.
+
+### Unsupported owner pronouns
+
+In v11, generated self-topic wording uses “the owner” or “the participant” when the evidence does not establish their pronouns. References to other people keep their supported pronouns, and source excerpts remain verbatim. A scoped `UNSUPPORTED_OWNER_PRONOUN` finding can be corrected in the existing automatic repair and re-audit, alongside supported omissions or other editable findings. A finding that assigns a claim to the wrong person still holds the draft for inspection. No Prisma migration is required.

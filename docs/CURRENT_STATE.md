@@ -355,6 +355,63 @@ Implemented on `feature/dorian-home-and-shared-terms`. Home uses the same tile l
 
 ## Dorian Foundation startup context
 
+Automatic Dorian LU saving is implemented on `feature/dorian-automatic-lu` behind `RELISH_FOUNDATION_DORIAN_AUTO_LU=YES`. Phone and browser share the same worker and versioned revision writer. A mixed draft can contribute independently audited topics while held draft text stays in private review. With this setting enabled, next-call context uses eligible saved LU and previous-call metadata. Hosted DEV acceptance is pending. [Acceptance and rollback](foundation/IMPLEMENTATION_PLAN.md#dorian-automatic-lu-saving).
+
 `feature/dorian-foundation-call-context` adds a personalised first/returning greeting and bounded startup context to the existing SDK launch: default-profile name, call purpose, accepted terms, approved LU, and a separate partial last-call recap. Legacy flows remain intact. No migration or deployment. Dedicated agent prompt variables and first-message overrides must be configured for hosted acceptance. See [setup and limits](foundation/DORIAN_BROWSER_CONTINUITY.md#foundation-call-startup-context-2026-11-17).
 
 Foundation Dorian production access is implemented on `feature/dorian-production-access` behind the existing feature configuration. Hosted activation and acceptance are pending. No new migration. See [production activation](foundation/DORIAN_BROWSER_CONTINUITY.md#production-activation).
+
+### Dorian Foundation telephone continuity
+
+Implemented for Development review on `feature/dorian-foundation-telephone`. The shared inbound agent can route an existing account's verified mobile to the same Foundation call context, legal acceptance history and Living Understanding as the app. The feature uses provisional caller recognition, the existing policy SMS and voice acceptance tool, and a shared processing check. Requires an additive Prisma migration and hosted DEV acceptance. See [telephone continuity](foundation/DORIAN_TELEPHONE_CONTINUITY.md).
+
+### Foundation Dorian scenario wording
+
+Implemented on `feature/dorian-console-scenarios` for review. With the opt-in enabled, app and telephone calls use authenticated, locally cached Agent Management copy for first and returning calls and the phone consent opening. Shared wording comes from the configured browser agent and the telephone agent can override it. The base personality stays in ElevenLabs. Requires the companion console change and hosted DEV verification. No Prisma migration. See [setup and acceptance](foundation/DORIAN_CONSOLE_SCENARIOS.md).
+
+### Dorian telephone policy
+
+Implemented on `feature/dorian-phone-policy` for Development review. The existing Foundation phone SMS and voice acceptance can use the separate Dorian Kreed documents. Enable the new version after confirming the custom domain serves all three legal pages. No migration. Hosted DEV SMS and cross-channel consent verification are pending. See [telephone setup](foundation/DORIAN_TELEPHONE_CONTINUITY.md#hosted-dev-setup).
+
+### Dorian phone-first signup
+
+Implemented on `feature/dorian-phone-first` after PR #101. Direct callers can start a private Foundation LU and later activate app access on that same account with SMS verification. The feature defaults off and requires the additive phone-first migration. Hosted call, SMS and app acceptance remain pending. [Setup and acceptance](foundation/DORIAN_TELEPHONE_CONTINUITY.md#phone-first-accounts)
+
+### Broker analysis for automatic Dorian calls
+
+The feature branch connects Broker's initial structural review and longitudinal topic review to the Foundation phone and app worker. The existing automatic LU setting selects this path. The separately operated manual review path keeps its previous assessor and checkpoints. A private candidate carries the Broker model stages, turn evidence and the versioned Foundation baseline. No migration or additional environment variable is required. Hosted model output still requires verification.
+
+### Dev Dorian transcript import
+
+The feature branch adds an import form under Operator tools → Dorian conversation reviews for signed-in Dev owners with automatic Dorian LU enabled. The form queues the pasted transcript against the signed-in owner's private Foundation self record, so eligible results update that account's LU. Use an owner test account for isolated runs. The worker runs the same Broker analysis as for a completed call. The review page shows processing status and saved results. The speaker-preview branch defaults the date and time to the current UTC minute and lets Dev operators confirm or correct the role of each pasted speaker label before queueing. No Prisma migration or new environment variable is required.
+
+### Broker structural review on Foundation
+
+On `feature/foundation-broker-parity`, Foundation passes Broker's validated operational knowledge into the first structural review and its bounded repair. Operator Tools displays the derived concepts, flags, meaning placement, overlap groups, proposed paragraphs, reasons and coverage. Follow-ups show existing topic effects, new topics and boundary decisions. The evidence adapter records a coverage observation without holding the revision solely for that observation. Factual grounding failures still hold the affected material. These diagnostic sections use the existing private review receipt lifetime. Saved LU revisions and evidence follow their existing history rules. Hosted transcript parity is pending.
+
+The Dorian review progress branch adds live worker stages and safe error codes to the private operator review. Hosted verification is pending. Apply the additive Dorian analysis progress migration with the release.
+
+The Dorian live findings branch publishes encrypted stage previews to the private operator review between model steps. A timeout keeps the latest previews visible while the worker waits to retry. Broker audit requests have up to 90 seconds within the existing overall deadline. Hosted verification is pending. Apply the additive live findings migration with the release.
+
+The Broker evidence repair branch gives topics with scoped evidence findings one wording repair and an independent evidence recheck before applying the existing hold policy. Hosted verification is pending. No migration is required.
+
+Operator Tools now links to the signed-in owner's current Dorian Living Understanding. Dev owners can explicitly reset its saved revisions and derived evidence while retaining source transcripts. The reset is account-scoped and refuses an active conversation or a stale revision confirmation. The legacy operator tiles for People and understanding, conversation monitor, review inbox and telephone reviews were removed from this index. No migration is needed.
+
+Dev owners can rerun a completed analysis from their own Dorian conversation review. The worker reuses the saved transcript and compares it with the current Living Understanding, including a fresh baseline after a reset. No migration is required.
+
+The Broker citation repair branch flags out-of-topic citations before candidate assembly. Affected topics get the existing focused repair and recheck. Other checked topics can still be saved if the citation cannot be repaired. The private operator review shows the topic and turn references. Hosted verification is pending. No migration.
+
+On the exact-evidence feature branch, a mismatched quote enters automatic repair while the affected topic and source turn are still known. For a new or expanded topic with a persistent citation problem, the assessment can rebuild the paragraph from the other meanings and independently check it. Held details remain visible in private review. Hosted replay is pending.
+
+The discovery hold fix on a feature branch accepts up to 24 initial Broker areas. Individual invalid areas and operational details appear in private review while supported areas continue. Hosted replay pending. No migration.
+
+Broker participant wording fix on a feature branch. Unsupported participant pronouns can enter the topic repair and evidence recheck even when reported across the draft. Hosted verification pending.
+
+On the Foundation post-call feature branch, a signed ElevenLabs transcript event for a registered app or phone call makes that call immediately eligible for the existing queue. Processing still checks consent and the provider transcript. Hosted verification is pending. The queue still polls, so this stage alone does not reduce idle compute usage.
+
+The Foundation phone policy cleanup branch selects the Dorian Kreed documents directly in code and preserves the existing version and URLs. App consent still uses the Relish documents. Hosted verification is pending.
+The production webhook dispatch branch enables the Dev-tested Foundation dispatcher for Railway running at the canonical production origin. It uses Railway's injected environment ID. A promotion still requires verified production agent webhook delivery and a live call and idle-compute check.
+
+The Dev Dorian dispatch branch replaces the supervised ten-second Foundation call poll with webhook and operator-triggered dispatch. Startup recovers durable pending jobs, and retry timers exist only while work is pending. Agent Console snapshots refresh at startup and on call activity. Production keeps its existing runner. Hosted Dev delivery and Neon idle verification are pending.
+
+The production environment cleanup branch makes the Agent Console refresh interval optional and records the Development-to-production Dorian settings and migration delta in [production Dorian configuration](foundation/PRODUCTION_DORIAN_CONFIGURATION.md). Railway and Neon production settings still need release verification.

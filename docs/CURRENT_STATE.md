@@ -409,4 +409,6 @@ Broker participant wording fix on a feature branch. Unsupported participant pron
 
 On the Foundation post-call feature branch, a signed ElevenLabs transcript event for a registered app or phone call makes that call immediately eligible for the existing queue. Processing still checks consent and the provider transcript. Hosted verification is pending. The queue still polls, so this stage alone does not reduce idle compute usage.
 
+The Foundation phone policy cleanup branch selects the Dorian Kreed documents directly in code and preserves the existing version and URLs. App consent still uses the Relish documents. Hosted verification is pending.
+
 The Dev Dorian dispatch branch replaces the supervised ten-second Foundation call poll with webhook and operator-triggered dispatch. Startup recovers durable pending jobs, and retry timers exist only while work is pending. Agent Console snapshots refresh at startup and on call activity. Production keeps its existing runner. Hosted Dev delivery and Neon idle verification are pending.

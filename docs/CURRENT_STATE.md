@@ -424,6 +424,10 @@ On `integrate/broker-foundation-lu` from Development `6d3e6624`, the existing Br
 
 On `fix/broker-lu-preserve-nuance`, the initial Foundation Broker writer keeps stated reasons, trade-offs, preferences and timing when they explain a topic. The existing evidence review can send a material omission with a clear topic and participant source to the bounded paragraph repair. Incidental omissions remain private observations. A rewrite for coverage alone that introduces an evidence failure leaves the checked original intact. The combined branch includes the evidence handling from PR #131. Hosted comparison is pending. No migration or setting change.
 
+### Resume Broker analysis after a model timeout
+
+The `fix/resume-broker-analysis` branch reuses completed Broker discovery, writing and structure requests from the encrypted failed review when the same worker job retries. The transcript version, eligible baseline, model and exact request still have to match. Required evidence review runs against the assembled draft. Hosted verification is pending. No migration or setting change.
+
 ### Dorian coverage repair deadline
 
 The `fix/dorian-optional-repair-timeout` branch gives Broker's optional omission rewrite and its evidence recheck a cutoff 30 seconds before the overall analysis deadline. A timeout in that optional work leaves the previously audited draft eligible for automatic saving. Required evidence checks keep their existing deadlines. No migration or setting change. Hosted verification is pending.

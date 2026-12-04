@@ -1,4 +1,4 @@
-import { brokerRequestKey } from '../livingUnderstanding/brokerTypes';
+import { brokerRequestKey, type BrokerRetryCheckpoint } from '../livingUnderstanding/brokerTypes';
 // Foundation repository for prepared candidates and immutable topic snapshots.
 // Review reads and writes recheck source admission and the exact baseline.
 import { randomUUID } from 'node:crypto';
@@ -426,7 +426,7 @@ type FailedReview = {
 
 export function storeLuFailedReview(
 	access: FoundationAccess, personId: string, input: AssessmentInput, failedReview: FailedReview,
-	structuralCheckpoint?: SelfTopicCheckpoint
+	structuralCheckpoint?: SelfTopicCheckpoint, brokerCheckpoint?: BrokerRetryCheckpoint
 ) {
 	return withFoundationAccess(access, 'STORE_LU_CANDIDATE', async (tx) => {
 		const packet = await loadPacket(tx, access, personId, input.packet.source.id, false);
@@ -441,7 +441,8 @@ export function storeLuFailedReview(
 				proposalEnc: encrypt(JSON.stringify({
 					personId, baselines: packet.baselines, inventoryMac: inventoryMac(access, input.prior),
 					failedReview,
-					...(structuralCheckpoint ? { structuralCheckpoint } : {})
+					...(structuralCheckpoint ? { structuralCheckpoint } : {}),
+					...(brokerCheckpoint ? { brokerCheckpoint } : {})
 				}), aad(access, candidateTable, 'proposalEnc', failedReview.reference))
 			}
 		});
@@ -451,6 +452,7 @@ export function storeLuFailedReview(
 type StoredLuFailure = {
 	failedReview: FailedReview;
 	structuralCheckpoint?: SelfTopicCheckpoint;
+	brokerCheckpoint?: BrokerRetryCheckpoint;
 };
 
 function readLatestLuFailure(
@@ -487,6 +489,18 @@ export async function resumeLuStructuralReview(access: FoundationAccess, personI
 	const { id, version } = input.packet.source;
 	const stored = await readLatestLuFailure(access, personId, id, version);
 	return stored?.structuralCheckpoint;
+}
+
+// Only the same worker run, model and prompt can reuse the encrypted Broker draft.
+export async function resumeBrokerRetry(
+	access: FoundationAccess, personId: string, input: AssessmentInput,
+	binding: Pick<BrokerRetryCheckpoint, 'runKey' | 'promptVersion' | 'model'>
+) {
+	const { id, version } = input.packet.source;
+	const checkpoint = (await readLatestLuFailure(access, personId, id, version))?.brokerCheckpoint;
+	if (checkpoint?.runKey === binding.runKey && checkpoint.promptVersion === binding.promptVersion &&
+		checkpoint.model === binding.model)
+		return checkpoint.responses;
 }
 
 // The caller is the server-side assessor. A supplied packet never substitutes for

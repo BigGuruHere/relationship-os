@@ -98,6 +98,9 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 	let phase = 'initial';
 	let beforeResponse;
 	let brokerRepairDeadline;
+	let brokerTopicTimeout;
+	let brokerEvidenceTimeout;
+	const brokerRequests = [];
 	let brokerRepairTimedOut = false;
 	let rejectEdit = false;
 	let rejectAssessment = false;
@@ -112,6 +115,18 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 			'\n\nReturn strict JSON matching this schema:'
 		)[0];
 		if (process.env.RELISH_FOUNDATION_DORIAN_AUTO_LU === 'YES') {
+      if (phase === 'dorian-mixed') {
+        const evidence = body.messages[0].content.startsWith('Extract the supported new');
+        brokerRequests.push(evidence ? 'Evidence review' : prompt.split('\n', 1)[0]);
+        if (brokerTopicTimeout && prompt.startsWith('SEMANTIC AREA: Financing')) {
+          brokerTopicTimeout = false;
+          throw new DOMException('Synthetic topic writing timeout', 'TimeoutError');
+        }
+        if (brokerEvidenceTimeout && evidence) {
+          brokerEvidenceTimeout = false;
+          throw new DOMException('Synthetic evidence review timeout', 'TimeoutError');
+        }
+      }
       if (brokerRepairDeadline && body.messages[0].content.startsWith('Extract the supported new') &&
           JSON.parse(prompt).topics.some(topic => topic.originalDraft)) {
         brokerRepairTimedOut = true;
@@ -1016,6 +1031,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		process.env.RELISH_FOUNDATION_DORIAN_AUTO_LU = 'YES';
 		phase = 'dorian-mixed';
 		const collaboratorQuote = 'I am looking for a marketing collaborator.';
+		brokerTopicTimeout = true;
 		assert.equal(await processDorianFoundationCall(async () => ({
 			conversation_id: phoneVars.conversation_id, agent_id: 'synthetic-phone-agent', status: 'done',
 			metadata: { start_time_unix_secs: Date.parse('2026-11-20T03:00:00Z') / 1000 },
@@ -1023,6 +1039,26 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 				{ role: 'user', message: collaboratorQuote }, { role: 'agent', message: 'Have you decided how to compensate them?' },
 				{ role: 'user', message: 'I am still considering whether to offer equity.' }]
 		})), true);
+		const afterTimeout = (await db.query('SELECT state, failures, "analysisIssue" FROM "DorianFoundationCall" WHERE id=$1',
+			[phoneRow.id])).rows[0];
+		assert.deepEqual(afterTimeout, { state: 'QUEUED', failures: 1, analysisIssue: 'MODEL_TIMEOUT' });
+		assert.equal(brokerRequests.filter(line => line.startsWith('TARGET SPEAKER:')).length, 1);
+		assert.equal(brokerRequests.filter(line => line.startsWith('SEMANTIC AREA:')).length, 2);
+		brokerRequests.length = 0;
+		brokerEvidenceTimeout = true;
+		await makeCallDue(phoneVars.conversation_id);
+		assert.equal(await processDorianFoundationCall(async () => assert.fail('The retry must reuse the saved transcript.')), true);
+		assert.deepEqual(brokerRequests, [
+			'SEMANTIC AREA: Financing / Equity decision', 'CURRENT TOPIC UNDERSTANDINGS:', 'Evidence review'
+		]);
+		const afterEvidenceTimeout = (await db.query('SELECT state, failures, "analysisIssue" FROM "DorianFoundationCall" WHERE id=$1',
+			[phoneRow.id])).rows[0];
+		assert.deepEqual(afterEvidenceTimeout, { state: 'QUEUED', failures: 2, analysisIssue: 'MODEL_TIMEOUT' });
+		brokerRequests.length = 0;
+		await makeCallDue(phoneVars.conversation_id);
+		assert.equal(await processDorianFoundationCall(async () => assert.fail('The retry must reuse the saved transcript.')), true);
+		assert.ok(brokerRequests.length && brokerRequests.every(request => request === 'Evidence review' ||
+			request.startsWith('{"topics":')));
 		const firstAnalysed = (await db.query('SELECT * FROM "DorianFoundationCall" WHERE id=$1', [phoneRow.id])).rows[0];
 		assert.equal(firstAnalysed.state, 'REVIEWED');
 		assert.equal(firstAnalysed.lease, null);

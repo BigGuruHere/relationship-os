@@ -1,8 +1,9 @@
 // Foundation supplies the authorised source and current self topics. Broker decides the topic structure and prose.
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { brokerInitial } from './brokerInitial';
 import { brokerUpdate } from './brokerUpdate';
-import type { Generate, ReportSection } from './brokerTypes';
+import type { BrokerModelResponse, Generate, ReportSection } from './brokerTypes';
 import {
 	AssessmentError,
 	composeCandidate,
@@ -31,7 +32,8 @@ export async function assessBrokerConversation(
 	authorize: () => Promise<void>,
 	signal?: AbortSignal,
 	panels: AssessmentStagePanel[] = [],
-	optionalRepairDeadline?: AbortSignal
+	optionalRepairDeadline?: AbortSignal,
+	completedRequests?: Map<string, BrokerModelResponse>
 ) {
 	const view = modelInput(input);
 	const sourceTurns = groundingTurns(input, view);
@@ -67,14 +69,16 @@ export async function assessBrokerConversation(
 		userPrompt: string,
 		outputSchema: object,
 		repair = false,
-		requestSignal = signal
+		requestSignal = signal,
+		checkpointKey?: string
 	) {
 		await verifyAccess();
 		signal?.throwIfAborted();
-		let result: Awaited<ReturnType<AssessmentModel>>;
+		const saved = checkpointKey ? completedRequests?.get(checkpointKey) : undefined;
+		let result: BrokerModelResponse;
 		try {
 			requestSignal?.throwIfAborted();
-			result = await model({ stage, repair, systemPrompt, userPrompt, outputSchema, signal: requestSignal });
+			result = saved ?? await model({ stage, repair, systemPrompt, userPrompt, outputSchema, signal: requestSignal });
 			requestSignal?.throwIfAborted();
 		} catch (error) {
 			signal?.throwIfAborted();
@@ -86,6 +90,7 @@ export async function assessBrokerConversation(
 			);
 		}
 		await verifyAccess();
+		if (checkpointKey && !saved) completedRequests?.set(checkpointKey, result);
 		provenance.invocations.push({
 			stage,
 			attempt: 1,
@@ -100,12 +105,14 @@ export async function assessBrokerConversation(
 			: /decomposition|_impact$/.test(request.purpose)
 				? 'decompose'
 				: 'compose';
+		const systemPrompt = request.systemPrompt + '\n' + ownerWording;
+		// Resume exact Broker requests only. Evidence audits always run against the assembled draft.
+		const checkpointKey = completedRequests && createHash('sha256')
+			.update(JSON.stringify([request.purpose, systemPrompt, request.userPrompt, request.outputSchema]))
+			.digest('hex');
 		const result = await invoke(
-			stage,
-			request.systemPrompt + '\n' + ownerWording,
-			request.userPrompt,
-			request.outputSchema,
-			request.purpose.includes('repair')
+			stage, systemPrompt, request.userPrompt, request.outputSchema, request.purpose.includes('repair'),
+			signal, checkpointKey
 		);
 		provenance.brokerStages!.push({
 			purpose: request.purpose,

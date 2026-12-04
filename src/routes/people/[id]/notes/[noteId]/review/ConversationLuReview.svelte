@@ -89,11 +89,11 @@
   <a href={back}>← Back to {operator ? 'Dorian reviews' : data.person.name}</a>
   <h1>Review for Living Understanding</h1>
   <p>{operator ? "Private participant conversation. Inspect the analysis, saved understanding and source evidence." : "Your understanding reflects your perspective and stays private to you."}</p>
-  <details>
+  <details open={operator}>
     <summary>{data.conversation.imported ? 'Imported transcript title' : 'Conversation summary'}</summary>
     <p class="text">{data.conversation.summary}</p>
   </details>
-  <details>
+  <details open={operator}>
     <summary>Full transcript</summary>
     {#each data.conversation.turns as turn (turn.id)}
       <p class="text" id={operator ? "turn-" + turn.id : undefined}><strong>{speaker(turn.role)} · {turn.id}</strong> {turn.text}</p>
@@ -101,7 +101,7 @@
   </details>
   {#if reviewMessage}<p role="alert">{reviewMessage}</p>{/if}
   {#if reviewFindings.length}
-    <details>
+    <details open={operator}>
       <summary>Why these suggestions were held</summary>
       <p>The audit flagged these draft claims. They were held before review and approval.</p>
       {#each reviewFindings as finding}
@@ -122,7 +122,7 @@
     <section aria-label="Broker review">
       <h2>Living Understanding review</h2>
       {#each brokerSections as section}
-        <details open={section.heading === 'Final proposed Living Understanding v1'}>
+        <details open>
           <summary>{section.heading}{section.attempt > 1 ? ' · Attempt ' + section.attempt : ''}</summary>
           {#each section.items as item}
             <article><h3>{item.title}</h3><p class="text">{item.text}</p></article>
@@ -134,11 +134,11 @@
     </section>
   {/if}
   {#if data.enabled && previews.length}
-    <details>
+    <details open={operator}>
       <summary>Analysis steps</summary>
       <p>Private previews from this run. Earlier attempts may contain rejected wording or citations.</p>
       {#each previews as panel}
-        <details>
+        <details open={operator}>
           <summary>{stageLabels[panel.stage]} · Attempt {panel.attempt}{panel.reason ? ' · ' + label(panel.reason) : ''}</summary>
           {#each panel.items as item}
             <article>
@@ -181,10 +181,10 @@
             <h3>{topic.title}</h3>
             <p class="muted">{topic.area} · {label(topic.timeScope)} · {label(topic.effect)}{topic.ownerEdited ? ' · Your wording' : ''}</p>
             {#if topic.before}
-              <details><summary>Previously saved</summary><p class="text">{topic.before}</p></details>
+              <details open={operator}><summary>Previously saved</summary><p class="text">{topic.before}</p></details>
             {/if}
             <p class="text">{topic.prose}</p>
-            <details>
+            <details open={operator}>
               <summary>Supporting evidence</summary>
               {#each topic.meanings as meaning}
                 <p>{meaning.text}</p>
@@ -195,7 +195,7 @@
                   <blockquote>
                     <strong>{speaker(evidence.speaker)} · {label(evidence.role)}</strong>
                     {#if evidence.quote.length > expandedQuoteLimit}
-                      <details>
+                      <details open={operator}>
                         <summary>{fullTurn === evidence.quote ? 'Full turn used as evidence' : 'Read evidence excerpt'}</summary>
                         <p class="text">{evidence.quote}</p>
                       </details>
@@ -203,7 +203,7 @@
                       <p class="text">{evidence.quote}</p>
                     {/if}
                     {#if fullTurn && fullTurn !== evidence.quote}
-                      <details><summary>Read full source turn</summary><p class="text">{fullTurn}</p></details>
+                      <details open={operator}><summary>Read full source turn</summary><p class="text">{fullTurn}</p></details>
                     {/if}
                   </blockquote>
                 {/each}
@@ -341,7 +341,7 @@
               <blockquote>
                 <strong>{speaker(item.speaker)} · {label(item.role)}</strong>
                 {#if item.quote.length > expandedQuoteLimit}
-                  <details><summary>Read saved evidence</summary><p class="text">{item.quote}</p></details>
+                  <details open={operator}><summary>Read saved evidence</summary><p class="text">{item.quote}</p></details>
                 {:else}
                   <p class="text">{item.quote}</p>
                 {/if}

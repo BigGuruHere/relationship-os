@@ -427,3 +427,7 @@ On `fix/broker-lu-preserve-nuance`, the initial Foundation Broker writer keeps s
 ### Dorian coverage repair deadline
 
 The `fix/dorian-optional-repair-timeout` branch gives Broker's optional omission rewrite and its evidence recheck a cutoff 30 seconds before the overall analysis deadline. A timeout in that optional work leaves the previously audited draft eligible for automatic saving. Required evidence checks keep their existing deadlines. No migration or setting change. Hosted verification is pending.
+
+### Broker evidence classification recovery
+
+The `fix/broker-evidence-response-recovery` branch saves otherwise valid evidence when the model uses an unfamiliar meaning kind. Foundation records it as the existing generic `OTHER` kind and shows the field path in private review. Exact citations, attribution, evidence roles and the rest of the response still pass the existing validators. No migration or setting change. Hosted replay is pending.

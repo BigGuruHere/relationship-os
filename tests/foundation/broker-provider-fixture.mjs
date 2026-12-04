@@ -134,7 +134,7 @@ export function brokerProviderFixture(system, prompt, phase) {
 		}] : [],
 		meanings: data.topics.map((t, topicIndex) => ({
 			topicIndex,
-			kind: 'PREFERENCE',
+			kind: optionalTimeout ? 'INTENTION' : 'PREFERENCE',
 			basis: 'DIRECT_ACCOUNT',
 			uncertainty: null,
 			confidence: 'HIGH',

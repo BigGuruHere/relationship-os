@@ -1233,6 +1233,8 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
     assert.ok(importedReview.appliedAnalysis.some(panel => panel.heading === 'Final proposed Living Understanding v1'));
     assert.equal(importedReview.history[0].topics[0].title,'Marketing collaborator');
     assert.equal(importedReview.history[0].topics[0].prose, 'The caller is looking for a marketing collaborator.');
+    assert.ok(importedReview.appliedAnalysis.some(panel => panel.heading === 'Evidence classification repaired' &&
+      panel.items.some(item => item.title === 'meanings.0.kind')));
     assert.ok(importedReview.appliedAnalysis.some(panel => panel.heading === 'Evidence repair unavailable' &&
       panel.items.some(item => item.text === 'MODEL_TIMEOUT')));
 

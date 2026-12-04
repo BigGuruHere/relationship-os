@@ -398,6 +398,39 @@ test('a focused evidence repair saves the supported meaning after removing unsup
 	);
 });
 
+for (const grounded of [true, false]) {
+	test('material nuance gets one repair and ' + (grounded ? 'saves with evidence' : 'preserves the checked original on failure'), async () => {
+		// Synthetic analogue of the missing reason and now-versus-later distinction.
+		const source = input('I enjoy creative work with other people. For now I can edit short clips myself. I want to finish my evening classes before taking on a full film because I need more time for it.');
+		const nuance = 'For now the participant can edit short clips and wants to finish evening classes before taking on a full film so they have time for it.';
+		const repaired = first + ' ' + nuance;
+		const omission = { topicIndex: 0, kind: 'MATERIAL_OMISSION', detail: 'T1 explains what they can do now and why a full film comes later.' };
+		const check = evidence(first);
+		if (grounded) check.meanings.push(evidence(nuance).meanings[0]);
+		else check.issues.push({ topicIndex: 0, kind: 'UNSUPPORTED_CLAIM', detail: 'The rewrite invents an ongoing project.' });
+		let repairs = 0;
+		const replies = model([discovery, writing, review(), { ...evidence(first), issues: [omission] },
+			{ topics: [{ topicIndex: 0, prose: grounded ? repaired : repaired + ' They have started filming.' }] }, check
+		]);
+		const result = await assessBrokerConversation(source, (request) => {
+			if (request.userPrompt.startsWith('SEMANTIC AREA:')) {
+				assert.match(request.systemPrompt, /explicit reasons, trade-offs, preferences and timing/);
+			}
+			if (request.repair && request.stage === 'compose') {
+				repairs++;
+				const { topics } = JSON.parse(request.userPrompt);
+				assert.deepEqual(topics[0].findings, [omission]);
+				assert.deepEqual(topics[0].turns.map((turn) => turn.id), ['T1']);
+			}
+			return replies(request);
+		}, allow);
+		assert.equal(repairs, 1);
+		assert.equal(result.candidate.streams[0].topics[0].prose, grounded ? repaired : first);
+		assert.deepEqual(result.candidate.meanings.map((meaning) => meaning.text), grounded ? [first, nuance] : [first]);
+		assert.ok(result.candidate.meanings.every((meaning) => meaning.evidence[0].quote === source.packet.text));
+	});
+}
+
 test('the repaired topic stays held when its recheck catches lost supported meaning', async () => {
 	const issue = {
 		...evidence(first),

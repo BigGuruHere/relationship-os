@@ -97,6 +97,7 @@
 					>{/if}
 				<time datetime={call.at}>{call.at.slice(0, 16).replace('T', ' ')} UTC</time>
 				· {call.channel} · {labels[call.state]}
+				{#if call.analysisIssue} · <strong>Analysis needs attention</strong> <code>{call.analysisIssue}</code>{/if}
 			</li>
 		{:else}<li>No conversations yet.</li>{/each}
 	</ul>

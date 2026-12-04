@@ -17,11 +17,23 @@ import { readFoundationDorianScenarios, syncFoundationDorianConfigSnapshots } fr
 import { foundationScenarioCopy } from '../integrations/elevenlabs/foundationScenarioCopy';
 import { resolveDorianCallAccess, withFoundationAccess, type FoundationAccess } from './policy';
 
-// Used for both transports. The final check runs under the Foundation account lock.
+// Manual replay still excludes other processing for the same account.
 export function dorianCallProcessing(db: Pick<AppTransactionClient, 'dorianFoundationCall'>, ownerUserId: string, vaultId: string, epoch: number) {
 	return db.dorianFoundationCall.findFirst({
 		where: { ownerUserId, vaultId, epoch, state: 'QUEUED',
 			OR: [{ sourceId: { not: null } }, { createdAt: { gt: new Date(Date.now() - dorianProviderWindowMs) } }] },
+		select: { id: true }
+	});
+}
+
+// A previous call may still be live before its transcript is captured. After capture,
+// ongoing analysis must not prevent a new call from using the current saved understanding.
+export function dorianCallAwaitingTranscript(
+	db: Pick<AppTransactionClient, 'dorianFoundationCall'>, ownerUserId: string, vaultId: string, epoch: number
+) {
+	return db.dorianFoundationCall.findFirst({
+		where: { ownerUserId, vaultId, epoch, state: 'QUEUED', sourceId: null,
+			createdAt: { gt: new Date(Date.now() - dorianProviderWindowMs) } },
 		select: { id: true }
 	});
 }
@@ -32,7 +44,7 @@ export function registerDorianCall(access: FoundationAccess, agentId: string, co
 	return withFoundationAccess(access, 'READ', async (tx) => {
 		if (agentId !== foundationDorianAgent() || !/^conv_[a-z0-9_-]{1,235}$/i.test(conversationId))
 			throw new FoundationDenied();
-		if (await dorianCallProcessing(tx, access.ownerUserId, access.vaultId, access.epoch))
+		if (await dorianCallAwaitingTranscript(tx, access.ownerUserId, access.vaultId, access.epoch))
 			throw new DorianCallProcessing();
 		const self = await tx.foundationSubject.findFirst({
 			where: { selfUserId: access.ownerUserId, kind: 'PERSON', state: 'ACTIVE' }, select: { id: true }
@@ -207,7 +219,7 @@ export async function processDorianFoundationCall(fetchConversation = fetchEleve
 			return true;
 		}
 		await prisma.dorianFoundationCall.updateMany({
-			where, data: { state: result.outcome === 'READY' ? 'READY' : 'NO_CHANGE', candidateId: result.candidateId, lease: null, analysisFindingsEnc: null }
+			where, data: { state: result.outcome === 'READY' ? 'READY' : 'NO_CHANGE', candidateId: result.candidateId, lease: null, analysisIssue: null, analysisFindingsEnc: null }
 		});
 	} catch (cause) {
 		// Evidence or audit failures are held for inspection. Retry transient failures

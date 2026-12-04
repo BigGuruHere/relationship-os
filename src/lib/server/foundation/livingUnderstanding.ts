@@ -850,11 +850,16 @@ function applyLuCandidate(
 		}
 		// Keep the queue disposition and authorised revision in the same transaction.
 		if (access.dorian) {
+			const panels = provenance?.stageReview ?? [];
+			const partial = panels.some(panel =>
+				panel.reason === 'PARTIAL_REVIEW' || panel.heading === 'Details held for citation review');
+			const repairIncomplete = panels.some(panel => panel.heading === 'Evidence repair unavailable');
+			const analysisIssue = partial ? 'PARTIAL_REVIEW' : repairIncomplete ? 'REPAIR_INCOMPLETE' : null;
 			const changed = await tx.dorianFoundationCall.updateMany({
 				where: automatic
 					? { id: access.dorian.id, state: 'QUEUED', lease: automatic.lease, runKey: automatic.runKey }
 					: { id: access.dorian.id, state: 'READY', candidateId },
-				data: automatic ? { state: 'REVIEWED', analysisFindingsEnc: null, candidateId, lease: null } : { state: 'REVIEWED' }
+				data: automatic ? { state: 'REVIEWED', analysisFindingsEnc: null, analysisIssue, candidateId, lease: null } : { state: 'REVIEWED' }
 			});
 			if (changed.count !== 1) throw new FoundationConflict();
 		}

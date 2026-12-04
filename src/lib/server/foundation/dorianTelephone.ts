@@ -8,7 +8,7 @@ import { enqueueCurrentPolicySms, kickQueuedPolicySms } from '$lib/server/core/r
 import { verificationPhone, claimMac, sameMac } from './exchangeCrypto';
 import { dorianTelephoneMobile, resolveDorianTelephoneCaller } from './accountChannels';
 import { dorianConsentVersion, dorianPhoneFirstEnabled, dorianProcessingMessage, dorianProviderWindowMs, foundationDorianPhoneAgent } from './dorianCallConfig';
-import { dorianCallProcessing, dorianRegistrationDelay, prepareDorianCall, refreshDorianConfigOnDemand } from './dorianCalls';
+import { dorianCallAwaitingTranscript, dorianRegistrationDelay, prepareDorianCall, refreshDorianConfigOnDemand } from './dorianCalls';
 import { FoundationDenied } from './internal';
 import { withDorianTelephoneAccount } from './policy';
 import { readFoundationDorianScenarios } from '../integrations/elevenlabs/dorianControlPlane';
@@ -69,7 +69,7 @@ export async function startFoundationTelephoneCall(input: {
 				known.phoneChannelGeneration !== channel.generation || known.phonePolicyVersion !== policy.version ||
 				!['AWAITING_TERMS', 'QUEUED'].includes(known.state) ||
 				Date.now() - known.createdAt.getTime() >= dorianProviderWindowMs)) throw new FoundationDenied();
-			if (!known && await dorianCallProcessing(tx, ownerUserId, root.vaultId, root.epoch)) return null;
+			if (!known && await dorianCallAwaitingTranscript(tx, ownerUserId, root.vaultId, root.epoch)) return null;
 			const accepted = await callerHasAcceptedCurrentTerms(ownerUserId, policy, tx);
 			const self = await tx.foundationSubject.findUnique({
 				where: { selfUserId: ownerUserId }, select: { id: true }
@@ -153,7 +153,7 @@ export async function acceptFoundationTelephonePolicy(input: {
 			if (call.state === 'QUEUED')
 				return await callerHasAcceptedCurrentTerms(call.ownerUserId, policy, tx) ? 'ACCEPTED' : 'UNAUTHORISED';
 
-			if (await dorianCallProcessing(tx, call.ownerUserId, root.vaultId, root.epoch)) return 'PROCESSING';
+			if (await dorianCallAwaitingTranscript(tx, call.ownerUserId, root.vaultId, root.epoch)) return 'PROCESSING';
 			// The signed end webhook can close a pending call concurrently. The
 			// conditional write prevents new consent from reactivating a closed call.
 			const activated = await tx.dorianFoundationCall.updateMany({

@@ -1042,6 +1042,18 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		const afterTimeout = (await db.query('SELECT state, failures, "analysisIssue" FROM "DorianFoundationCall" WHERE id=$1',
 			[phoneRow.id])).rows[0];
 		assert.deepEqual(afterTimeout, { state: 'QUEUED', failures: 1, analysisIssue: 'MODEL_TIMEOUT' });
+		// The captured transcript can keep retrying while this caller starts a fresh conversation.
+		const duringRetryId = 'conv_phone_during_analysis_retry';
+		const duringRetry = await startTelephone(duringRetryId);
+		assert.equal(duringRetry.mode, 'PARTICIPANT');
+		assert.equal(duringRetry.payload.dynamic_variables.terms_agreed, true);
+		assert.equal(duringRetry.payload.dynamic_variables.living_understanding, '[]');
+		await db.query('UPDATE "DorianFoundationCall" SET state=$1 WHERE "conversationId"=$2',
+			['INCOMPLETE', duringRetryId]);
+		const listReviews = await vite.ssrLoadModule('/src/routes/operator/dorian-foundation/+page.server.ts');
+		const reviewListEvent = { locals: owner, url: new URL('/operator/dorian-foundation', origin), setHeaders() {} };
+		const queuedReview = await listReviews.load(reviewListEvent);
+		assert.equal(queuedReview.calls.find(call => call.id === phoneRow.id).analysisIssue, 'MODEL_TIMEOUT');
 		assert.equal(brokerRequests.filter(line => line.startsWith('TARGET SPEAKER:')).length, 1);
 		assert.equal(brokerRequests.filter(line => line.startsWith('SEMANTIC AREA:')).length, 2);
 		brokerRequests.length = 0;
@@ -1070,6 +1082,9 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.equal(firstReview.candidate, null);
 		assert.equal(firstReview.history[0].revision, 1);
 		assert.ok(firstReview.appliedAnalysis.some(panel => panel.reason === 'PARTIAL_REVIEW'));
+		assert.equal(firstReview.analysisIssue, 'PARTIAL_REVIEW');
+		const reviewedList = await listReviews.load(reviewListEvent);
+		assert.equal(reviewedList.calls.find(call => call.id === phoneRow.id).analysisIssue, 'PARTIAL_REVIEW');
 		assert.ok(firstReview.appliedAnalysis.some(panel => panel.heading === 'Citation validation' &&
 			panel.items.some(item => item.text.includes('NO_OWNER_SUPPORT'))));
 		assert.deepEqual(firstReview.history[0].topics.map(topic => topic.title), ['Marketing collaborator']);
@@ -1158,7 +1173,9 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 			delete process.env.RAILWAY_ENVIRONMENT_ID;
 			globalThis.fetch = appModelFetch;
 		}
-		// Verify the actual initiation responses from both channels after the correction.
+		// A captured job in retry backoff must not hide the latest saved revision from either channel.
+		await db.query('UPDATE "DorianFoundationCall" SET state=$1, "analysisIssue"=$2 WHERE "conversationId"=$3',
+			['QUEUED', 'MODEL_TIMEOUT', appId]);
 		const correctedPhoneId = 'conv_phone_corrected_return';
 		const correctedPhone = await startTelephone(correctedPhoneId);
 		const phoneContext = correctedPhone.payload.dynamic_variables;
@@ -1166,6 +1183,8 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 			['INCOMPLETE', correctedPhoneId]);
 		const appRecall = await launch('automatic-app-recall', activatedParticipant);
 		assert.ok(appRecall.response.initiation);
+		await db.query('UPDATE "DorianFoundationCall" SET state=$1, "analysisIssue"=NULL WHERE "conversationId"=$2',
+			['REVIEWED', appId]);
 		const context = appRecall.response.initiation.dynamicVariables;
 		const expectedMemory = [
 			{ title: 'Marketing collaborator', prose: 'The caller is now looking for a documentary editor.' },

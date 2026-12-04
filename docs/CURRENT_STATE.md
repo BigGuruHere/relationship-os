@@ -415,3 +415,11 @@ The production webhook dispatch branch enables the Dev-tested Foundation dispatc
 The Dev Dorian dispatch branch replaces the supervised ten-second Foundation call poll with webhook and operator-triggered dispatch. Startup recovers durable pending jobs, and retry timers exist only while work is pending. Agent Console snapshots refresh at startup and on call activity. Production keeps its existing runner. Hosted Dev delivery and Neon idle verification are pending.
 
 The production environment cleanup branch makes the Agent Console refresh interval optional and records the Development-to-production Dorian settings and migration delta in [production Dorian configuration](foundation/PRODUCTION_DORIAN_CONFIGURATION.md). Railway and Neon production settings still need release verification.
+
+### Broker topic evidence on Foundation (2026-12-03)
+
+On `integrate/broker-foundation-lu` from Development `6d3e6624`, the existing Broker topic writer again receives the neighbouring-area reasons from discovery. The Foundation adapter catches missing or ambiguous participant support during the existing scoped repair instead of letting those local problems stop candidate assembly. Independently checked material can be saved automatically. An isolated synthetic database replay exercised immutable revisions, automatic correction, source evidence and both next-call payloads. A real-model comparison against the old saved Broker pair and hosted Dev verification remain open. [Workflow and save checks](foundation/LUR4_OWNER_REVIEW.md#automatic-broker-review-on-foundation-2026-12-03)
+
+### Broker topic nuance (2026-12-04)
+
+On `fix/broker-lu-preserve-nuance`, the initial Foundation Broker writer keeps stated reasons, trade-offs, preferences and timing when they explain a topic. The existing evidence review can send a material omission with a clear topic and participant source to the bounded paragraph repair. Incidental omissions remain private observations. A rewrite for coverage alone that introduces an evidence failure leaves the checked original intact. The combined branch includes the evidence handling from PR #131. Hosted comparison is pending. No migration or setting change.

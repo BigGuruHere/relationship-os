@@ -119,9 +119,12 @@ export async function brokerInitial(
 		const topicTurns = packet.targetTurns.filter((turn) => group.relevantTurnIds.includes(turn.id));
 		const topicContext = renderTurns(topicTurns);
 		const boundaryReasons: string[] = group.reasons;
-		const excludedAreaSummaries = groups
-			.filter((other) => other !== group)
-			.map((other) => other.realm + ' / ' + other.topicName);
+		// Broker's writers use the reasons for nearby areas to keep shared turns in scope.
+		const ownAreas = new Set(group.sourceAreaIds);
+		const excludedAreaSummaries = areas
+			.filter((area) => !ownAreas.has(area.areaId))
+			.map((area) => area.realm + ' / ' + area.topicName + ': ' + area.reason)
+			.slice(0, 12);
 		const oldText = '[]';
 		const result = await generate<{
 			revisedUnderstanding?: unknown;
@@ -129,7 +132,8 @@ export async function brokerInitial(
 			newKnowledge?: unknown;
 		}>({
 			purpose: 'dating_private_semantic_area_revision_experiment',
-			systemPrompt: semanticAreaWritingPrompt,
+			systemPrompt: semanticAreaWritingPrompt + '\n' +
+				'Preserve explicit reasons, trade-offs, preferences and timing that explain this topic. If a reason also relates to a neighbouring topic, include the aspect that explains this topic without repeating the neighbouring topic’s main point. Keep practical distinctions between what the participant can do now, what they intend to explore, and what they may need later.',
 			userPrompt: [
 				`SEMANTIC AREA: ${label}`,
 				`SEMANTIC BOUNDARY:\n${boundaryReasons.length ? boundaryReasons.map((reason) => `- ${reason}`).join('\n') : `- Keep the understanding strictly within ${label}.`}`,

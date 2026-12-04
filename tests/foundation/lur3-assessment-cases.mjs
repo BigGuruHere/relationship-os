@@ -1009,6 +1009,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		const collaboratorQuote = 'I am looking for a marketing collaborator.';
 		assert.equal(await processDorianFoundationCall(async () => ({
 			conversation_id: phoneVars.conversation_id, agent_id: 'synthetic-phone-agent', status: 'done',
+			metadata: { start_time_unix_secs: Date.parse('2026-11-20T03:00:00Z') / 1000 },
 			transcript: [{ role: 'agent', message: 'What are you working on?' },
 				{ role: 'user', message: collaboratorQuote }, { role: 'agent', message: 'Have you decided how to compensate them?' },
 				{ role: 'user', message: 'I am still considering whether to offer equity.' }]
@@ -1024,6 +1025,8 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.equal(firstReview.candidate, null);
 		assert.equal(firstReview.history[0].revision, 1);
 		assert.ok(firstReview.appliedAnalysis.some(panel => panel.reason === 'PARTIAL_REVIEW'));
+		assert.ok(firstReview.appliedAnalysis.some(panel => panel.heading === 'Citation validation' &&
+			panel.items.some(item => item.text.includes('NO_OWNER_SUPPORT'))));
 		assert.deepEqual(firstReview.history[0].topics.map(topic => topic.title), ['Marketing collaborator']);
 		telephoneReview.url.searchParams.set('evidence', firstReview.history[0].topics[0].versionId);
 		const withEvidence = await operator.load(telephoneReview);
@@ -1069,7 +1072,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.match(appContinuation.response.initiation.dynamicVariables.living_understanding, /looking for a marketing collaborator/);
 		assert.doesNotMatch(JSON.stringify(appContinuation.response.initiation.dynamicVariables), /equity/i);
 		assert.equal(appContinuation.response.initiation.dynamicVariables.last_call_summary, '');
-		phase = 'initial';
+		phase = 'dorian-correction';
 		// The provider event reaches the shared queue without a browser callback.
 		const appId = appContinuation.conversationId;
 		await db.query('UPDATE "DorianFoundationCall" SET "nextAttemptAt"=$1 WHERE "conversationId"=$2',
@@ -1079,15 +1082,17 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.equal(await processDorianFoundationCall(async () => assert.fail('Unmatched event made call due.')), false);
 		const appModelFetch = globalThis.fetch;
 		let transcriptFetches = 0;
+		const correctionQuote = 'I no longer need a marketing collaborator. I am looking for a documentary editor.';
 		globalThis.fetch = async (url, options) => {
 			if (!String(url).startsWith('https://api.elevenlabs.io/')) return appModelFetch(url, options);
 			assert.equal(String(url), 'https://api.elevenlabs.io/v1/convai/conversations/' + appId + '?format=json');
 			transcriptFetches++;
 			return Response.json({
 				conversation_id: appId, agent_id: 'synthetic-agent', status: 'done',
+				metadata: { start_time_unix_secs: Date.parse('2026-11-21T03:00:00Z') / 1000 },
 				transcript: [{ role: 'agent', message: 'When do you like to catch up?' },
 					{ role: 'user', message: 'Mornings are best for me.' },
-					{ role: 'user', message: 'I prefer a collaborator with documentary experience.' }]
+					{ role: 'user', message: correctionQuote }]
 			});
 		};
 		process.env.RAILWAY_ENVIRONMENT_ID = 'fixture-production-environment';
@@ -1099,7 +1104,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 			const deadline = Date.now() + 8_000;
 			do {
 				await new Promise(resolve => setTimeout(resolve, 30));
-				appRow = (await db.query('SELECT state, failures FROM "DorianFoundationCall" WHERE "conversationId"=$1',
+				appRow = (await db.query('SELECT state, failures, "analysisIssue" FROM "DorianFoundationCall" WHERE "conversationId"=$1',
 					[appId])).rows[0];
 			} while (appRow.state === 'QUEUED' && !appRow.failures && Date.now() < deadline);
 			assert.equal(appRow.state, 'REVIEWED', JSON.stringify(appRow));
@@ -1108,13 +1113,42 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 			delete process.env.RAILWAY_ENVIRONMENT_ID;
 			globalThis.fetch = appModelFetch;
 		}
+		// Verify the actual initiation responses from both channels after the correction.
+		const correctedPhoneId = 'conv_phone_corrected_return';
+		const correctedPhone = await startTelephone(correctedPhoneId);
+		const phoneContext = correctedPhone.payload.dynamic_variables;
+		await db.query('UPDATE "DorianFoundationCall" SET state=$1 WHERE "conversationId"=$2',
+			['INCOMPLETE', correctedPhoneId]);
 		const appRecall = await launch('automatic-app-recall', activatedParticipant);
 		assert.ok(appRecall.response.initiation);
 		const context = appRecall.response.initiation.dynamicVariables;
-		assert.match(context.living_understanding, /Prefers mornings/);
-		assert.match(context.living_understanding, /looking for a marketing collaborator/);
-		assert.match(context.living_understanding, /documentary experience/);
-		assert.equal(context.last_call_summary, '');
+		const expectedMemory = [
+			{ title: 'Marketing collaborator', prose: 'The caller is now looking for a documentary editor.' },
+			{ title: 'Catch-up time', prose: 'Prefers mornings for regular catch-ups.' }
+		];
+		for (const launchContext of [phoneContext, context]) {
+			assert.deepEqual(JSON.parse(launchContext.living_understanding), expectedMemory);
+			assert.deepEqual(JSON.parse(launchContext.memory_and_identity_context), expectedMemory);
+			assert.equal(launchContext.last_call_summary, '');
+		}
+		// Current recall has moved on, while v1 and its exact source evidence remain inspectable.
+		telephoneReview.url.searchParams.set('revision', '1');
+		const oldRevision = await operator.load(telephoneReview);
+		assert.equal(oldRevision.history[0].revision, 1);
+		assert.match(oldRevision.history[0].topics[0].prose, /looking for a marketing collaborator/);
+		assert.equal(oldRevision.history[0].topics[0].evidence[0].quote, collaboratorQuote);
+		const appRow = (await db.query('SELECT id FROM "DorianFoundationCall" WHERE "conversationId"=$1', [appId])).rows[0];
+		const correctionReview = {
+			locals: owner, params: { id: appRow.id }, setHeaders() {},
+			url: new URL('/operator/dorian-foundation/' + appRow.id, origin)
+		};
+		const corrected = await operator.load(correctionReview);
+		assert.equal(corrected.history[0].revision, 2);
+		const correctedTopic = corrected.history[0].topics.find(topic => topic.title === 'Marketing collaborator');
+		assert.equal(correctedTopic.previousTopicRevision, 1);
+		correctionReview.url.searchParams.set('evidence', correctedTopic.versionId);
+		const correctedWithEvidence = await operator.load(correctionReview);
+		assert.deepEqual(correctedWithEvidence.history[0].topics[0].evidence.map(item => item.quote), [correctionQuote]);
 		const revisionsBeforeQuiet = await count('FoundationLuRevision');
 		phase = 'dorian-quiet';
 		await makeCallDue(appRecall.conversationId);

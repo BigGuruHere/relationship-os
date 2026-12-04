@@ -2,6 +2,7 @@
 export function brokerProviderFixture(system, prompt, phase) {
 	if (system.startsWith('Repair only the indicated evidence problems')) return { topics: [] };
 	const goal = 'The caller is looking for a marketing collaborator.';
+	const correction = 'The caller is now looking for a documentary editor.';
 	const topics =
 		phase === 'dorian-import'
 			? [['Work', 'Marketing collaborator', 'T002', goal]]
@@ -80,8 +81,8 @@ export function brokerProviderFixture(system, prompt, phase) {
 		return {
 			topicEffects: inventory.map((t) => ({
 				topicIdentityId: t.topicIdentityId,
-				effect: phase === 'initial' ? 'EXPANDED' : 'UNCHANGED',
-				relevantTurnIds: phase === 'initial' ? ['T3'] : []
+				effect: phase === 'dorian-correction' ? 'SUPERSEDED' : 'UNCHANGED',
+				relevantTurnIds: phase === 'dorian-correction' ? ['T3'] : []
 			})),
 			newTopics:
 				phase === 'dorian-quiet'
@@ -98,7 +99,7 @@ export function brokerProviderFixture(system, prompt, phase) {
 		};
 	}
 	if (system.startsWith('Revise ONE authoritative'))
-		return { revisedUnderstanding: goal + ' They prefer someone with documentary experience.' };
+		return { revisedUnderstanding: correction };
 	if (system.startsWith('Create ONE proposed'))
 		return { revisedUnderstanding: 'Prefers mornings for regular catch-ups.' };
 	if (prompt.includes('EDITABLE REFS:'))
@@ -108,7 +109,7 @@ export function brokerProviderFixture(system, prompt, phase) {
 					ref: 'P1',
 					status: 'PASS',
 					reason: 'New collaborator preference.',
-					finalUnderstanding: goal + ' They prefer someone with documentary experience.'
+					finalUnderstanding: correction
 				},
 				{
 					ref: 'NEW:0',
@@ -121,17 +122,12 @@ export function brokerProviderFixture(system, prompt, phase) {
 	const data = JSON.parse(prompt);
 	return {
 		unresolvedMentions: [],
-		retirements: [],
-		issues:
-			phase === 'dorian-mixed' && data.topics.length === 2
-				? [
-						{
-							topicIndex: 1,
-							kind: 'LOST_QUALIFICATION',
-							detail: 'The owner has not decided about equity.'
-						}
-					]
-				: [],
+		retirements: data.topics.flatMap((topic, topicIndex) =>
+			topic.effect === 'SUPERSEDED'
+				? [{ topicIndex, meaning: topic.previous.meanings[0].ref, reason: 'Explicit correction.' }]
+				: []
+		),
+		issues: [],
 		meanings: data.topics.map((t, topicIndex) => ({
 			topicIndex,
 			kind: 'PREFERENCE',
@@ -139,7 +135,8 @@ export function brokerProviderFixture(system, prompt, phase) {
 			uncertainty: null,
 			confidence: 'HIGH',
 			text: t.prose,
-			evidence: [{ turnId: t.turns[0], role: 'SUPPORTS', quote: null }]
+			// A source turn can be exact and in scope while providing no positive owner support.
+			evidence: [{ turnId: t.turns[0], role: t.title === 'Equity decision' ? 'CONTEXT' : 'SUPPORTS', quote: null }]
 		}))
 	};
 }

@@ -117,6 +117,8 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		if (process.env.RELISH_FOUNDATION_DORIAN_AUTO_LU === 'YES') {
       if (process.env.RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW !== 'YES')
         assert.doesNotMatch(body.messages[0].content, /^(Extract the supported new|Repair only the indicated evidence problems)/);
+      if (phase === 'dorian-import-linked')
+        assert.doesNotMatch(body.messages[0].content, /^You are repairing an INVALID structural review/);
       if (phase === 'dorian-mixed') {
         const evidence = body.messages[0].content.startsWith('Extract the supported new');
         brokerRequests.push(evidence ? 'Evidence review' : prompt.split('\n', 1)[0]);
@@ -1342,6 +1344,8 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
     const partial = await operator.load({locals:devOwner,url:rerunUrl,params:{id:importJobId},setHeaders() {}});
     assert.equal(partial.analysisIssue, 'PARTIAL_REVIEW');
     assert.deepEqual(partial.history[0].topics.map(topic => topic.title), ['Marketing collaborator']);
+    assert.ok(partial.appliedAnalysis.some(panel => panel.heading === 'Topics held for structural review' &&
+      panel.items.some(item => item.title === 'Hobbies / Clock restoration')));
     assert.ok(partial.appliedAnalysis.some(panel => panel.heading === 'Topic held for source review' &&
       panel.items.some(item => item.title === 'Equity decision' && item.text === 'INVALID_SOURCE_LINK')));
     rerunUrl.searchParams.set('evidence', partial.history[0].topics[0].versionId);

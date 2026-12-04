@@ -443,3 +443,7 @@ Dorian asks a returning caller to wait while the previous call is still processi
 ### Broker source links for the Dorian pilot
 
 On `fix/dorian-broker-pilot-source-links`, automatic Dorian analysis saves eligible topics using source turn IDs returned by Broker's structural review. Invalid references are flagged in private review. The unchanged evidence-review pipeline remains available through `RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW=YES`. A synthetic database replay exercised a partial first save, a follow-up correction and both call initiation payloads. Real-model timing and hosted Dev verification are pending. No migration is required.
+
+### Dorian partial structural review
+
+The `fix/dorian-structural-partial-save` branch completes missing primary assignments when the pilot draft names exactly one eligible home. When the remaining findings are confined to ambiguous ownership, the worker validates and saves independent topics and flags the held topics privately. Two topics with the same checked statement and source can share one saved statement through a contextual link. Hosted verification is pending. No migration or setting change.

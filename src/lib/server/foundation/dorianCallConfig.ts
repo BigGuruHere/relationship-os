@@ -34,3 +34,9 @@ export const dorianProviderWindowMs = 2 * 60 * 60_000;
 
 // Imported jobs have no live provider session.
 export const dorianImportPrefix = 'import_';
+
+// Surface unresolved or partial analysis on the private operator review.
+export function dorianAnalysisIssueForReview(state: string, issue: string | null) {
+	if (['QUEUED', 'HELD', 'FAILED'].includes(state)) return issue;
+	return state === 'REVIEWED' && (issue === 'PARTIAL_REVIEW' || issue === 'REPAIR_INCOMPLETE') ? issue : null;
+}

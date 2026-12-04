@@ -35,6 +35,7 @@ export async function assessBrokerConversation(
 	optionalRepairDeadline?: AbortSignal,
 	completedRequests?: Map<string, BrokerModelResponse>
 ) {
+	const allowPartialWrites = Boolean(completedRequests?.size);
 	const view = modelInput(input);
 	const sourceTurns = groundingTurns(input, view);
 	const self = view.destinations.find((d) => d.role === 'SELF');
@@ -132,8 +133,8 @@ export async function assessBrokerConversation(
 	);
 	if (!baseline || !packet.targetTurns.length) throw new AssessmentError('MISSING_OWNER_TURN');
 	try {
-		const report: ReportSection = (heading, items, attempt = 1) => {
-			panels.push({ heading, stage: 'audit', attempt, items, omitted: 0 });
+		const report: ReportSection = (heading, items, attempt = 1, reason) => {
+			panels.push({ heading, stage: 'audit', attempt, items, omitted: 0, ...(reason ? { reason } : {}) });
 		};
 		let changed = view.prior.length
 			? await brokerUpdate(
@@ -153,7 +154,7 @@ export async function assessBrokerConversation(
 					generate,
 					report
 				)
-			: await brokerInitial(packet, input.packet.source.id, generate, report);
+			: await brokerInitial(packet, input.packet.source.id, generate, report, allowPartialWrites);
 		recordStagePanel(
 			panels,
 			'compose',
@@ -191,14 +192,14 @@ export async function assessBrokerConversation(
 		});
 		// The kind is descriptive metadata. Use the existing generic kind for unfamiliar labels
 		// while requiring the rest of the evidence response to pass its original schema.
-		const evidenceWithGenericKind = evidenceSchema.extend({
-			meanings: z.array(schema.extend({
-				kind: z.string().trim().min(1).transform((value) => {
-					const known = schema.shape.kind.safeParse(value);
-					return known.success ? known.data : 'OTHER' as const;
-				})
-			}))
+		const meaningWithGenericKind = schema.extend({
+			kind: z.string().trim().min(1).transform((value) => {
+				const known = schema.shape.kind.safeParse(value);
+				return known.success ? known.data : 'OTHER' as const;
+			})
 		});
+		const evidenceEnvelope = evidenceSchema.extend({ meanings: z.array(z.unknown()) });
+		const meaningTarget = z.object({ topicIndex: schema.shape.topicIndex });
 		const checkEvidence = async (beforeRepair?: typeof changed, requestSignal = signal) =>
 			changed.length
 				? await invoke(
@@ -233,18 +234,48 @@ export async function assessBrokerConversation(
 				}))
 			);
 		}
-		function inspectEvidence(output: unknown) {
+		function readEvidenceResponse(output: unknown) {
 			const original = evidenceSchema.safeParse(output);
-			const parsed = original.success ? original : evidenceWithGenericKind.safeParse(output);
-			if (!parsed.success) {
-				describeValidationFailure('Evidence response validation', original.success ? parsed.error : original.error);
+			if (original.success) return { data: original.data, rejectedTopics: [] };
+			const envelope = evidenceEnvelope.safeParse(output);
+			if (!envelope.success) {
+				describeValidationFailure('Evidence response validation', original.error);
 				throw new AssessmentError('BROKER_INVALID_EVIDENCE_RESPONSE');
 			}
-			if (!original.success)
+
+			const meanings: z.infer<typeof schema>[] = [];
+			const rejectedTopics = new Set<number>();
+			let repairedKind = false;
+			for (const row of envelope.data.meanings) {
+				const valid = schema.safeParse(row);
+				if (valid.success) {
+					meanings.push(valid.data);
+					continue;
+				}
+				const repaired = meaningWithGenericKind.safeParse(row);
+				if (repaired.success) {
+					meanings.push(repaired.data);
+					repairedKind = true;
+					continue;
+				}
+				const target = meaningTarget.safeParse(row);
+				if (!target.success || !changed[target.data.topicIndex]) {
+					describeValidationFailure('Evidence response validation', original.error);
+					throw new AssessmentError('BROKER_INVALID_EVIDENCE_RESPONSE');
+				}
+				rejectedTopics.add(target.data.topicIndex);
+			}
+			if (repairedKind && !rejectedTopics.size)
 				describeValidationFailure('Evidence classification repaired', original.error);
+			if (rejectedTopics.size)
+				describeValidationFailure('Evidence response validation', original.error);
+			return { data: { ...envelope.data, meanings }, rejectedTopics: [...rejectedTopics] };
+		}
+		function inspectEvidence(output: unknown) {
+			const { data, rejectedTopics } = readEvidenceResponse(output);
 			// A repeated wording issue can be checked independently in each paragraph.
 			// Other whole-review failures still require the existing global hold.
-			const issues = parsed.data.issues
+			const issues = data.issues
 				.filter((f) => f.kind !== 'COVERAGE_OBSERVATION' && f.kind !== 'MATERIAL_OMISSION')
 				.flatMap((f) =>
 					f.kind === 'UNSUPPORTED_OWNER_PRONOUN' && f.topicIndex === null
@@ -257,7 +288,10 @@ export async function assessBrokerConversation(
 				report('Citation validation', [{ title: changed[topicIndex].title, text: detail }]);
 				issues.push({ topicIndex, kind: 'UNSUPPORTED_CLAIM', detail });
 			}
-			for (const [index, meaning] of parsed.data.meanings.entries()) {
+			// Keep a malformed meaning out of the candidate and repair only its identifiable topic.
+			for (const topicIndex of rejectedTopics)
+				flagCitation(topicIndex, 'The evidence response included an invalid meaning for this topic. Recheck the source and evidence fields.');
+			for (const [index, meaning] of data.meanings.entries()) {
 				const { topicIndex } = meaning;
 				const topic = changed[topicIndex];
 				if (!topic) {
@@ -311,7 +345,7 @@ export async function assessBrokerConversation(
 				if (!topicsWithMeanings.has(topicIndex))
 					flagCitation(topicIndex, 'The evidence check returned no supporting meanings for this topic.');
 			}
-			for (const finding of parsed.data.issues) {
+			for (const finding of data.issues) {
 				const topic = finding.topicIndex === null ? null : changed[finding.topicIndex];
 				report(
 					finding.kind === 'MATERIAL_OMISSION' ? 'Material omission' :
@@ -325,10 +359,10 @@ export async function assessBrokerConversation(
 				);
 			}
 			return {
-				...parsed.data,
+				...data,
 				invalidMeanings,
 				issues,
-				omissions: parsed.data.issues.filter((finding) =>
+				omissions: data.issues.filter((finding) =>
 					finding.kind === 'MATERIAL_OMISSION' && finding.topicIndex !== null && changed[finding.topicIndex])
 			};
 		}

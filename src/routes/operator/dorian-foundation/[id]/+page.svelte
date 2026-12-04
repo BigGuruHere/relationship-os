@@ -16,6 +16,8 @@
 		return { destroy: () => clearInterval(timer) };
 	}
 	const issueMessages: Record<string, string> = {
+		PARTIAL_REVIEW: 'Supported updates were saved. Some material is held for review.',
+		REPAIR_INCOMPLETE: 'The checked understanding was saved. A wording repair could not be completed.',
 		MODEL_TIMEOUT: 'The model took too long to respond.',
 		BROKER_INVALID_EVIDENCE_RESPONSE: 'The evidence review returned an invalid response. Open Evidence response validation for the field details.',
 		BROKER_INVALID_EVIDENCE_PACKET: 'The evidence review returned findings that could not be assembled for saving. Open Evidence packet validation for the field details.',

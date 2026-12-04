@@ -207,7 +207,7 @@ export async function processDorianFoundationCall(fetchConversation = fetchEleve
 			return true;
 		}
 		await prisma.dorianFoundationCall.updateMany({
-			where, data: { state: result.outcome === 'READY' ? 'READY' : 'NO_CHANGE', candidateId: result.candidateId, lease: null, analysisFindingsEnc: null }
+			where, data: { state: result.outcome === 'READY' ? 'READY' : 'NO_CHANGE', candidateId: result.candidateId, lease: null, analysisIssue: null, analysisFindingsEnc: null }
 		});
 	} catch (cause) {
 		// Evidence or audit failures are held for inspection. Retry transient failures

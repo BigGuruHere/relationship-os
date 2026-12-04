@@ -371,7 +371,7 @@ test('invalid evidence output names the rejected field without exposing its valu
 	// Simulate a malformed response after a successful structural review.
 	const panels = [];
 	const malformed = evidence(first);
-	malformed.meanings[0].basis = 'private invalid value';
+	malformed.meanings[0].topicIndex = 'private invalid value';
 	await assert.rejects(
 		assessBrokerConversation(
 			input('I enjoy creative work.'),
@@ -383,7 +383,7 @@ test('invalid evidence output names the rejected field without exposing its valu
 		(e) => e.reason === 'BROKER_INVALID_EVIDENCE_RESPONSE'
 	);
 	const diagnostic = panels.find((p) => p.heading === 'Evidence response validation');
-	assert.deepEqual(diagnostic.items, [{ title: 'meanings.0.basis', text: 'invalid_value' }]);
+	assert.deepEqual(diagnostic.items, [{ title: 'meanings.0.topicIndex', text: 'invalid_type' }]);
 	assert.ok(!JSON.stringify(panels).includes('private invalid value'));
 });
 
@@ -563,6 +563,47 @@ for (const repairSucceeds of [true, false]) {
 		}
 	);
 }
+
+test('a repeatedly timed-out topic writer leaves the completed sibling eligible', async () => {
+	const creative = 'I enjoy creative work with other people.';
+	const clock = 'I like repairing mechanical clocks on Saturdays.';
+	const source = input(creative + '\n' + clock);
+	source.packet.turns[0].end = creative.length;
+	source.packet.turns.push({
+		id: 'T2', speakerId: 'owner', start: creative.length + 1, end: source.packet.text.length
+	});
+	const discover = {
+		...discovery,
+		areas: [
+			...discovery.areas,
+			{
+				suggestedRealm: 'Work', suggestedTopic: 'Clock repair', impact: 'SIGNIFICANT',
+				reason: 'A separate activity.', relevantTurnIds: ['T2']
+			}
+		]
+	};
+	const checkpoints = new Map();
+	const initial = model([discover, writing]);
+	let timeouts = 0;
+	const provider = (otherwise) => (request) => {
+		if (request.userPrompt.startsWith('SEMANTIC AREA: Work / Clock repair')) {
+			timeouts++;
+			throw new DOMException('Fixture timeout', 'TimeoutError');
+		}
+		return otherwise(request);
+	};
+	const assess = (provider) =>
+		assessBrokerConversation(source, provider, allow, undefined, [], undefined, checkpoints);
+	await assert.rejects(assess(provider(initial)), (error) => error.reason === 'MODEL_TIMEOUT');
+	const result = await assess(provider(model([review(), evidence(first)])));
+	assert.equal(timeouts, 2);
+	assert.deepEqual(result.candidate.streams[0].topics.map((topic) => topic.title), ['Creative work']);
+	assert.equal(result.candidate.meanings[0].evidence[0].quote, creative);
+	assert.deepEqual(
+		result.provenance.stageReview.find((panel) => panel.reason === 'PARTIAL_REVIEW').items,
+		[{ title: 'Work / Clock repair', text: 'MODEL_TIMEOUT' }]
+	);
+});
 
 for (const repaired of [true, false]) {
 	test(

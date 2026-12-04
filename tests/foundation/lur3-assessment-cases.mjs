@@ -1042,6 +1042,11 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		const afterTimeout = (await db.query('SELECT state, failures, "analysisIssue" FROM "DorianFoundationCall" WHERE id=$1',
 			[phoneRow.id])).rows[0];
 		assert.deepEqual(afterTimeout, { state: 'QUEUED', failures: 1, analysisIssue: 'MODEL_TIMEOUT' });
+		// A captured transcript remains a prerequisite for recall until its analysis is processed.
+		assert.equal((await startTelephone('conv_phone_during_analysis_retry')).mode, 'PROCESSING_ONLY');
+		const listReviews = await vite.ssrLoadModule('/src/routes/operator/dorian-foundation/+page.server.ts');
+		const reviewListEvent = { locals: owner, url: new URL('/operator/dorian-foundation', origin), setHeaders() {} };
+		assert.equal((await listReviews.load(reviewListEvent)).calls.find(call => call.id === phoneRow.id).analysisIssue, 'MODEL_TIMEOUT');
 		assert.equal(brokerRequests.filter(line => line.startsWith('TARGET SPEAKER:')).length, 1);
 		assert.equal(brokerRequests.filter(line => line.startsWith('SEMANTIC AREA:')).length, 2);
 		brokerRequests.length = 0;
@@ -1070,8 +1075,10 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.equal(firstReview.candidate, null);
 		assert.equal(firstReview.history[0].revision, 1);
 		assert.ok(firstReview.appliedAnalysis.some(panel => panel.reason === 'PARTIAL_REVIEW'));
-		assert.ok(firstReview.appliedAnalysis.some(panel => panel.heading === 'Citation validation' &&
-			panel.items.some(item => item.text.includes('NO_OWNER_SUPPORT'))));
+		assert.equal(firstReview.analysisIssue, 'PARTIAL_REVIEW');
+		assert.equal((await listReviews.load(reviewListEvent)).calls.find(call => call.id === phoneRow.id).analysisIssue, 'PARTIAL_REVIEW');
+		assert.ok(firstReview.appliedAnalysis.some(panel => panel.heading === 'Evidence response validation' &&
+			panel.items.some(item => item.title === 'meanings.1.basis')));
 		assert.deepEqual(firstReview.history[0].topics.map(topic => topic.title), ['Marketing collaborator']);
 		telephoneReview.url.searchParams.set('evidence', firstReview.history[0].topics[0].versionId);
 		const withEvidence = await operator.load(telephoneReview);
@@ -1158,6 +1165,10 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 			delete process.env.RAILWAY_ENVIRONMENT_ID;
 			globalThis.fetch = appModelFetch;
 		}
+		// The app also waits behind a captured job while it is queued for analysis.
+		await db.query('UPDATE "DorianFoundationCall" SET state=$1 WHERE "conversationId"=$2', ['QUEUED', appId]);
+		assert.equal((await launch('automatic app must wait', activatedParticipant)).response.status, 409);
+		await db.query('UPDATE "DorianFoundationCall" SET state=$1 WHERE "conversationId"=$2', ['REVIEWED', appId]);
 		// Verify the actual initiation responses from both channels after the correction.
 		const correctedPhoneId = 'conv_phone_corrected_return';
 		const correctedPhone = await startTelephone(correctedPhoneId);

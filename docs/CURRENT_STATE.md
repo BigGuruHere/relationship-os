@@ -436,6 +436,6 @@ The `fix/dorian-optional-repair-timeout` branch gives Broker's optional omission
 
 The `fix/broker-evidence-response-recovery` branch saves otherwise valid evidence when the model uses an unfamiliar meaning kind. Foundation records it as the existing generic `OTHER` kind and shows the field path in private review. Exact citations, attribution, evidence roles and the rest of the response still pass the existing validators. No migration or setting change. Hosted replay is pending.
 
-### Dorian calls during Living Understanding analysis
+### Dorian partial analysis reviews
 
-On `fix/dorian-call-continuity`, a previous call with a saved transcript can finish analysis in the background while the participant returns by phone or in-app. Dorian uses the latest eligible saved understanding. A call awaiting transcript capture can still hold a new launch. The private Dorian conversation review list flags timeouts, held reviews and partially saved analyses. No migration or setting change. Hosted verification is pending.
+Dorian asks a returning caller to wait while the previous call is still processing. The private conversation review list flags timeouts, held evidence and partial saves. When supported topics have been saved, the call finishes processing and eligible saved memory can be used on the next call. Hosted verification is pending. No migration or setting change.

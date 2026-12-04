@@ -135,12 +135,11 @@ export function brokerProviderFixture(system, prompt, phase) {
 		meanings: data.topics.map((t, topicIndex) => ({
 			topicIndex,
 			kind: optionalTimeout ? 'INTENTION' : 'PREFERENCE',
-			basis: 'DIRECT_ACCOUNT',
+			basis: t.title === 'Equity decision' ? 'UNRECOGNISED_BASIS' : 'DIRECT_ACCOUNT',
 			uncertainty: null,
 			confidence: 'HIGH',
 			text: t.prose,
-			// A source turn can be exact and in scope while providing no positive owner support.
-			evidence: [{ turnId: t.turns[0], role: t.title === 'Equity decision' ? 'CONTEXT' : 'SUPPORTS', quote: null }]
+			evidence: [{ turnId: t.turns[0], role: 'SUPPORTS', quote: null }]
 		}))
 	};
 }

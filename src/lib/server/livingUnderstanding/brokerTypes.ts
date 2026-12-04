@@ -29,7 +29,8 @@ export type BrokerTopic = {
 export type ReportSection = (
 	heading: string,
 	items: { title: string; text: string }[],
-	attempt?: number
+	attempt?: number,
+	reason?: string
 ) => void;
 export type Generate = <T>(request: {
 	purpose: string;

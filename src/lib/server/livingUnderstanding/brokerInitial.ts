@@ -25,7 +25,8 @@ export async function brokerInitial(
 	packet: TurnPacket,
 	sourceId: string,
 	generate: Generate,
-	report: ReportSection
+	report: ReportSection,
+	allowPartialWrites = false
 ): Promise<BrokerTopic[]> {
 	const data = { packet, context: renderTurns(packet.turns) };
 	const inventoryText = '[]';
@@ -113,6 +114,7 @@ export async function brokerInitial(
 	);
 	const groups = consolidateSemanticAreasForRevision(areas);
 	const seeds: Seed[] = [];
+	const writtenAreas = new Set<string>();
 	const turnIds = new Map<string, string[]>();
 	async function writeGroup(group: (typeof groups)[number]) {
 		const label = group.realm + ' / ' + group.topicName;
@@ -164,7 +166,8 @@ export async function brokerInitial(
 			packet.targetTurns,
 			packet.turns
 		);
-		if (draft.errors.length || !draft.summary) throw new Error('Invalid Broker topic');
+		if (draft.errors.length || !draft.summary) throw new AssessmentError('BROKER_INVALID_TOPIC_DRAFT');
+		for (const areaId of group.sourceAreaIds) writtenAreas.add(areaId);
 		const seed = {
 			targetKey: group.targetKey,
 			topicName: label,
@@ -178,26 +181,42 @@ export async function brokerInitial(
 		);
 		return seed;
 	}
-	// Observe all in-flight model requests before surfacing any error to the worker.
+	// Retry the missing writers first. On a resumed run, a local failure can leave
+	// complete siblings eligible for structural validation and source review.
+	const held: { title: string; text: string }[] = [];
 	for (let offset = 0; offset < groups.length; offset += 3) {
-		const wave = await Promise.allSettled(groups.slice(offset, offset + 3).map(writeGroup));
-		for (const result of wave) {
-			if (result.status === 'rejected') throw result.reason;
-			seeds.push(result.value);
+		const batch = groups.slice(offset, offset + 3);
+		const wave = await Promise.allSettled(batch.map(writeGroup));
+		for (const [index, result] of wave.entries()) {
+			if (result.status === 'fulfilled') {
+				seeds.push(result.value);
+				continue;
+			}
+			const reason = result.reason;
+			if (!(reason instanceof AssessmentError) ||
+				(reason.reason !== 'BROKER_INVALID_TOPIC_DRAFT' &&
+					(!allowPartialWrites || !['MODEL_TIMEOUT', 'MODEL_FAILURE'].includes(reason.reason))))
+				throw reason;
+			const group = batch[index];
+			held.push({ title: group.realm + ' / ' + group.topicName, text: reason.reason });
 		}
 	}
+	if (held.length) {
+		report('Topic drafts held for review', held, 1, 'PARTIAL_REVIEW');
+		if (!seeds.length) throw new AssessmentError('BROKER_NO_WRITTEN_TOPICS');
+	}
 	if (!seeds.length) return [];
-	// Broker supplies discovered operational knowledge to both the initial review and its repair.
-	const operationalPacket = units.map(
-		({ unitId, kind, certainty, statement, operationalReasons }) => ({
+	// Give structural review only the operational knowledge belonging to written areas.
+	const operationalPacket = units
+		.filter(unit => unit.areaIds.some(areaId => writtenAreas.has(areaId)))
+		.map(({ unitId, kind, certainty, statement, operationalReasons }) => ({
 			unitId,
 			kind,
 			certainty,
 			statement,
 			operationalReasons,
 			status: 'ACTIVE'
-		})
-	);
+		}));
 	const analysis = await structure(seeds, operationalPacket, generate, report);
 	if (!analysis.validForReview || analysis.errors.length)
 		throw new Error('Invalid Broker structural review');

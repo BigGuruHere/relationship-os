@@ -12,6 +12,8 @@ import {
 	validateTopicRestructureDraft
 } from './revisionPolicy.mjs';
 import {
+	brokerSourceMeaningsPrompt,
+	brokerSourceMeaningsShape,
 	renderTurns,
 	type ReportSection,
 	type Generate,
@@ -26,7 +28,8 @@ export async function brokerInitial(
 	sourceId: string,
 	generate: Generate,
 	report: ReportSection,
-	allowPartialWrites = false
+	allowPartialWrites = false,
+	linkSources = false
 ): Promise<BrokerTopic[]> {
 	const data = { packet, context: renderTurns(packet.turns) };
 	const inventoryText = '[]';
@@ -94,7 +97,7 @@ export async function brokerInitial(
 		report('Discovery validation', [
 			{ title: 'Areas retained', text: areas.length + ' of ' + count + ' can proceed to writing.' },
 			...discovery.errors.map((detail) => ({ title: 'Discovery finding', text: detail }))
-		]);
+		], 1, linkSources && areas.length !== count ? 'PARTIAL_REVIEW' : undefined);
 		if (!areas.length) throw new AssessmentError('BROKER_DISCOVERY_NO_VALID_AREAS');
 	}
 
@@ -217,7 +220,8 @@ export async function brokerInitial(
 			operationalReasons,
 			status: 'ACTIVE'
 		}));
-	const analysis = await structure(seeds, operationalPacket, generate, report);
+	const { analysis, sourceMeanings } = await structure(seeds, operationalPacket, generate, report,
+		linkSources ? packet : undefined, turnIds);
 	if (!analysis.validForReview || analysis.errors.length)
 		throw new Error('Invalid Broker structural review');
 	return analysis.proposedTopics.map((topic) => ({
@@ -227,6 +231,7 @@ export async function brokerInitial(
 		timeScope: topic.temporalScope as BrokerTopic['timeScope'],
 		effect: 'NEW',
 		prior: null,
+		sourceMeanings: sourceMeanings.get(topic.targetKey),
 		turns: [
 			...new Set<string>(topic.sourceTargetKeys.flatMap((key) => turnIds.get(String(key)) ?? []))
 		]
@@ -253,18 +258,26 @@ async function structure(
 	priorSeeds: Seed[],
 	operationalPacket: OperationalUnit[],
 	generate: Generate,
-	report: ReportSection
+	report: ReportSection,
+	packet: TurnPacket | undefined,
+	turnIds: Map<string, string[]>
 ) {
 	const topicPacket = priorSeeds.map((seed) => ({
 		targetKey: seed.targetKey,
 		topicName: seed.topicName,
 		proposedUnderstanding: seed.proposedUnderstanding,
 		semanticBoundary: seed.semanticBoundary ?? [],
+		...(packet ? { relevantTurnIds: turnIds.get(seed.targetKey) } : {}),
 		provenanceSourceIds:
 			Array.isArray(seed.sourceInteractionIds) && seed.sourceInteractionIds.length
 				? seed.sourceInteractionIds
 				: [seed.sourceInteractionId]
 	}));
+	const linkedIds = new Set([...turnIds.values()].flat());
+	const sourceTurns = packet ? renderTurns(packet.targetTurns.filter(turn => linkedIds.has(turn.id))) : '';
+	const sourcePrompt = packet
+		? ['PARTICIPANT SOURCE TURNS FOR LINKS ONLY:\n' + sourceTurns]
+		: [];
 	if (
 		JSON.stringify(topicPacket).length > 42000 ||
 		JSON.stringify(operationalPacket).length > 18000
@@ -354,6 +367,7 @@ async function structure(
 				],
 				proposedUnderstanding:
 					'Complete current understanding for this topic using only meaning already present in the source topic understandings',
+				...(packet ? brokerSourceMeaningsShape : {}),
 				reason: 'Why this structure is cleaner or why this topic should remain as-is'
 			}
 		]
@@ -385,16 +399,19 @@ async function structure(
 			'Canonical-anchor assignment must follow purpose/context. The reason for each proposed topic must explicitly explain why its anchored meaning fits that topic by purpose, not merely by a shared noun or activity name.',
 			'Self-audit every mapped meaning unit for fidelity and primary-home fit. Any STRENGTHENED, WEAKENED, INFERRED, TEMPORAL_SHIFT, SURFACE_ONLY or AMBIGUOUS primary mapping makes the proposal unsafe for adoption; revise the proposal instead of accepting it.',
 			'Do not infer consent, sharing permission, confirmation, or relationship status.',
+			...(packet ? [brokerSourceMeaningsPrompt, 'Only use turn IDs belonging to the topic’s sourceTargetKeys.'] : []),
 			'Return the complete proposed topic structure, not only topics you want to change.'
 		].join('\n'),
 		userPrompt: [
 			`CURRENT TOPIC UNDERSTANDINGS:\n${JSON.stringify(topicPacket)}`,
-			`CURRENT OPERATIONAL KNOWLEDGE (context only, not a requirement to create topics):\n${JSON.stringify(operationalPacket)}`
+			`CURRENT OPERATIONAL KNOWLEDGE (context only, not a requirement to create topics):\n${JSON.stringify(operationalPacket)}`,
+			...sourcePrompt
 		].join('\n\n'),
 		outputSchema: restructureOutputSchema
 	});
 
 	const reviewedStructured = answer.structured;
+	let finalStructured = reviewedStructured;
 	const firstAnalysis = validateTopicRestructureDraft(reviewedStructured, priorSeeds);
 	let analysis = firstAnalysis;
 
@@ -427,18 +444,21 @@ async function structure(
 					'Repair internal metadata contradictions directly: KEEP requires keepCoherent=true when there is no genuine contamination or title problem. If KEEP is not coherent, change recommendedOperation to the structurally appropriate alternative.'
 				],
 				'MULTIPLE_INDEPENDENT_CONCEPTS requires distinct canonical homes. COHERENT_MULTI_DIMENSIONAL may remain one topic when the dimensions share one durable purpose.',
-				'Return the COMPLETE repaired review, not a patch or explanation.'
+				'Return the COMPLETE repaired review, not a patch or explanation.',
+				...(packet ? [brokerSourceMeaningsPrompt, 'Only use turn IDs belonging to the topic’s sourceTargetKeys.'] : [])
 			].join('\n'),
 			userPrompt: [
 				`CURRENT TOPIC UNDERSTANDINGS:\n${JSON.stringify(topicPacket)}`,
 				`CURRENT OPERATIONAL KNOWLEDGE (context only):\n${JSON.stringify(operationalPacket)}`,
 				`INVALID STRUCTURAL REVIEW:\n${JSON.stringify(reviewedStructured)}`,
-				`DETERMINISTIC VALIDATOR FAILURES:\n${JSON.stringify(analysis.errors)}`
+				`DETERMINISTIC VALIDATOR FAILURES:\n${JSON.stringify(analysis.errors)}`,
+				...sourcePrompt
 			].join('\n\n'),
 			outputSchema: restructureOutputSchema
 		});
 		const repairedAnalysis = validateTopicRestructureDraft(repairAnswer.structured, priorSeeds);
 		analysis = repairedAnalysis;
+		finalStructured = repairAnswer.structured;
 	}
 
 	// Use the validator's derived coverage and placement, including when the repair is held.
@@ -512,5 +532,12 @@ async function structure(
 			analysis.errors.map((text) => ({ title: 'Held', text })),
 			attempt
 		);
-	return analysis;
+	const sourceMeanings = new Map<string, unknown>();
+	if (packet && Array.isArray(finalStructured?.proposedTopics)) {
+		for (const topic of finalStructured.proposedTopics) {
+			if (typeof topic?.targetKey === 'string')
+				sourceMeanings.set(topic.targetKey, topic.sourceMeanings);
+		}
+	}
+	return { analysis, sourceMeanings };
 }

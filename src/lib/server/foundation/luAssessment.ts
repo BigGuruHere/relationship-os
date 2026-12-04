@@ -1,4 +1,4 @@
-import { brokerRequestKey } from '../livingUnderstanding/brokerTypes';
+import { brokerLinkedPromptVersion, brokerRequestKey } from '../livingUnderstanding/brokerTypes';
 import { assessBrokerConversation, brokerPromptVersion } from '../livingUnderstanding/brokerAssessment';
 import { assessSelfTopics, isSelfTopicPromptVersion, type SelfTopicCheckpoint } from '../livingUnderstanding/selfTopicAssessment';
 // Application orchestration for the internal Foundation assessment operation.
@@ -87,7 +87,7 @@ export async function assessFoundationConversation(
 	personId: string,
 	sourceId: string,
 	requestKey: string,
-	options: { signal?: AbortSignal; sourceVersionId?: string; trace?: AssessmentTrace; stageReview?: AssessmentStagePanel[]; failureReference?: string; method?: 'SELF_TOPICS' | 'BROKER'; allowPartial?: boolean; onStage?: (stage: Parameters<AssessmentModel>[0]['stage'], repair?: boolean) => Promise<void> } = {}
+	options: { signal?: AbortSignal; sourceVersionId?: string; trace?: AssessmentTrace; stageReview?: AssessmentStagePanel[]; failureReference?: string; method?: 'SELF_TOPICS' | 'BROKER'; allowPartial?: boolean; linkBrokerSources?: boolean; onStage?: (stage: Parameters<AssessmentModel>[0]['stage'], repair?: boolean) => Promise<void> } = {}
 ) {
 	const prepare = await resolveFoundationAccess(locals, 'PREPARE_LU');
 	const store = await resolveFoundationAccess(locals, 'STORE_LU_CANDIDATE');
@@ -121,7 +121,11 @@ export async function runFoundationConversationAssessment(
 		? await resumeLuStructuralReview(store, personId, input)
 		: undefined;
 	let structuralCheckpoint: SelfTopicCheckpoint | undefined;
-	const brokerBinding = { runKey: requestKey, promptVersion: brokerPromptVersion, model: process.env.DATING_REVISION_MODEL };
+	const brokerBinding = {
+		runKey: requestKey,
+		promptVersion: options.linkBrokerSources ? brokerLinkedPromptVersion : brokerPromptVersion,
+		model: process.env.DATING_REVISION_MODEL
+	};
 	const completedRequests = broker
 		? new Map(await resumeBrokerRetry(store, personId, input, brokerBinding))
 		: undefined;
@@ -135,7 +139,7 @@ export async function runFoundationConversationAssessment(
 	const authorize = () => verifyLuAssessment(prepare, personId, input);
 	const assessment = broker
 		? assessBrokerConversation(input, model, authorize, signal, options.stageReview,
-			AbortSignal.timeout(optionalBrokerRepairTimeoutMs), completedRequests)
+			AbortSignal.timeout(optionalBrokerRepairTimeoutMs), completedRequests, options.linkBrokerSources)
 		: selfTopics
 		? assessSelfTopics(input, model, authorize, signal, options.trace, options.stageReview,
 			store.dorian ? { checkpoint, save: (value) => { structuralCheckpoint = value; }, allowPartial: options.allowPartial } : undefined)

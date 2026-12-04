@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { brokerInitial } from './brokerInitial';
 import { brokerUpdate } from './brokerUpdate';
-import type { BrokerModelResponse, Generate, ReportSection } from './brokerTypes';
+import { verifyBrokerSourceLinks } from './brokerSourceLinks';
+import { brokerLinkedPromptVersion, type BrokerModelResponse, type Generate, type ReportSection } from './brokerTypes';
 import {
 	AssessmentError,
 	composeCandidate,
@@ -33,7 +34,8 @@ export async function assessBrokerConversation(
 	signal?: AbortSignal,
 	panels: AssessmentStagePanel[] = [],
 	optionalRepairDeadline?: AbortSignal,
-	completedRequests?: Map<string, BrokerModelResponse>
+	completedRequests?: Map<string, BrokerModelResponse>,
+	linkSources = false
 ) {
 	const allowPartialWrites = Boolean(completedRequests?.size);
 	const view = modelInput(input);
@@ -41,6 +43,7 @@ export async function assessBrokerConversation(
 	const self = view.destinations.find((d) => d.role === 'SELF');
 	if (!self || view.prior.some((t) => t.destination !== self.ref))
 		throw new AssessmentError('INVALID_SELF_SCOPE');
+	const destination = self.ref;
 	const turns = view.turns.map((t) => ({
 		...t,
 		speaker: t.role ?? 'UNRESOLVED',
@@ -48,7 +51,7 @@ export async function assessBrokerConversation(
 	}));
 	const packet = { turns, targetTurns: turns.filter((t) => t.target), targetSpeaker: 'OWNER' };
 	const provenance: AssessmentProvenance = {
-		promptVersion: brokerPromptVersion,
+		promptVersion: linkSources ? brokerLinkedPromptVersion : brokerPromptVersion,
 		pipelineVersion: 'LUR-3',
 		invocations: [],
 		repairs: [],
@@ -148,13 +151,15 @@ export async function assessBrokerConversation(
 							realm: t.area,
 							topicName: t.title,
 							understanding: t.prose,
-							temporalScope: t.timeScope
+							temporalScope: t.timeScope,
+							...(linkSources ? { meanings: t.meanings.map(({ ref, text }) => ({ ref, text })) } : {})
 						}))
 					},
 					generate,
-					report
+					report,
+					linkSources
 				)
-			: await brokerInitial(packet, input.packet.source.id, generate, report, allowPartialWrites);
+			: await brokerInitial(packet, input.packet.source.id, generate, report, allowPartialWrites, linkSources);
 		recordStagePanel(
 			panels,
 			'compose',
@@ -365,6 +370,13 @@ export async function assessBrokerConversation(
 				omissions: data.issues.filter((finding) =>
 					finding.kind === 'MATERIAL_OMISSION' && finding.topicIndex !== null && changed[finding.topicIndex])
 			};
+		}
+		if (linkSources) {
+			const result = verifyBrokerSourceLinks(changed, input, view, report);
+			changed = result.topics;
+			if (!changed.length && panels.some(panel => panel.reason === 'PARTIAL_REVIEW'))
+				throw new AssessmentError('BROKER_NO_LINKED_TOPICS');
+			return finishAssessment(result, provenance.invocations.at(-1));
 		}
 		let originalBeforeRepair: typeof changed | undefined;
 		let response = await checkEvidence();
@@ -582,77 +594,86 @@ export async function assessBrokerConversation(
 				});
 			}
 		}
-		if (evidence.retirements.some((r) => changed[r.topicIndex]?.effect !== 'SUPERSEDED'))
-			throw new AssessmentError('UNSUPPORTED_RETIREMENT');
-		const meanings = evidence.meanings.map(({ topicIndex, ...m }, i) => {
-			const topic = changed[topicIndex];
-			if (!topic || m.evidence.some((e) => e.role !== 'CONTEXT' && !topic.turns.includes(e.turnId)))
-				throw new AssessmentError('OUT_OF_TOPIC_EVIDENCE');
-			return {
-				...m,
-				id: 'M' + (i + 1),
-				destination: self.ref,
-				area: topic.area,
-				topic: topic.title
-			};
-		});
-		const cited = new Set(
-			meanings.flatMap((m) => m.evidence.filter((e) => e.role === 'SUPPORTS').map((e) => e.turnId))
-		);
-		const evidencePacket = decomposition.safeParse({
-			meanings,
-			unresolvedMentions: evidence.unresolvedMentions,
-			exclusions: packet.targetTurns
-				.filter((t) => !cited.has(t.id))
-				.map((t) => ({ turnId: t.id, reason: 'NO_DURABLE_MEANING' }))
-		});
-		if (!evidencePacket.success) {
-			describeValidationFailure('Evidence packet validation', evidencePacket.error);
-			throw new AssessmentError('BROKER_INVALID_EVIDENCE_PACKET');
-		}
-		const data = evidencePacket.data;
-		const grounded = grounding(input, view, data, {
-			kind: 'MODEL_DRAFTED',
-			invocationId: response?.invocationId ?? null,
-			model: response?.model ?? null,
-			promptVersion: brokerPromptVersion,
-			pipelineVersion: 'LUR-3'
-		});
-		if (grounded.repairedCitations.length) throw new AssessmentError('INEXACT_BROKER_EVIDENCE');
-		const topics: z.infer<typeof composition>['topics'] = changed.map((t, index) => ({
-			destination: self.ref,
-			prior: t.prior,
-			effect: t.effect,
-			area: t.area,
-			title: t.title,
-			prose: t.prose,
-			timeScope: t.timeScope,
-			primary: meanings
-				.filter((_, i) => evidence.meanings[i].topicIndex === index)
-				.map((m) => m.id),
-			contextual: [],
-			retire: evidence.retirements
-				.filter((r) => r.topicIndex === index)
-				.map(({ meaning, reason }) => ({ meaning, reason }))
-		}));
-		for (const t of view.prior.filter((t) => !changed.some((row) => row.prior === t.ref)))
-			topics.push({
-				destination: self.ref,
-				prior: t.ref,
-				effect: 'UNCHANGED',
-				area: null,
-				title: null,
-				prose: null,
-				timeScope: null,
-				primary: [],
-				contextual: [],
-				retire: []
+		return finishAssessment(evidence, response);
+
+		function finishAssessment(
+			evidence: Pick<z.infer<typeof evidenceSchema>, 'meanings' | 'retirements' | 'unresolvedMentions'>,
+			response?: Pick<BrokerModelResponse, 'invocationId' | 'model'>
+		) {
+			if (evidence.retirements.some((r) => changed[r.topicIndex]?.effect !== 'SUPERSEDED'))
+				throw new AssessmentError('UNSUPPORTED_RETIREMENT');
+			const meanings = evidence.meanings.map(({ topicIndex, ...m }, i) => {
+				const topic = changed[topicIndex];
+				if (!topic || m.evidence.some((e) => e.role !== 'CONTEXT' && !topic.turns.includes(e.turnId)))
+					throw new AssessmentError('OUT_OF_TOPIC_EVIDENCE');
+				return {
+					...m,
+					id: 'M' + (i + 1),
+					destination,
+					area: topic.area,
+					topic: topic.title
+				};
 			});
-		const candidate = composeCandidate(input, view, grounded, data, { topics }, false);
-		recordStagePanel(panels, 'audit', 1, [
-			{ title: 'Broker review', text: 'Validated topic structure and source evidence.' }
-		]);
-		return { candidate, provenance, unresolvedMentions: grounded.mentions };
+			const cited = new Set(
+				meanings.flatMap((m) => m.evidence.filter((e) => e.role === 'SUPPORTS').map((e) => e.turnId))
+			);
+			const evidencePacket = decomposition.safeParse({
+				meanings,
+				unresolvedMentions: evidence.unresolvedMentions,
+				exclusions: packet.targetTurns
+					.filter((t) => !cited.has(t.id))
+					.map((t) => ({ turnId: t.id, reason: 'NO_DURABLE_MEANING' }))
+			});
+			if (!evidencePacket.success) {
+				describeValidationFailure('Evidence packet validation', evidencePacket.error);
+				throw new AssessmentError('BROKER_INVALID_EVIDENCE_PACKET');
+			}
+			const data = evidencePacket.data;
+			const grounded = grounding(input, view, data, {
+				kind: 'MODEL_DRAFTED',
+				invocationId: response?.invocationId ?? null,
+				model: response?.model ?? null,
+				promptVersion: provenance.promptVersion,
+				pipelineVersion: 'LUR-3'
+			});
+			if (grounded.repairedCitations.length) throw new AssessmentError('INEXACT_BROKER_EVIDENCE');
+			const topics: z.infer<typeof composition>['topics'] = changed.map((t, index) => ({
+				destination,
+				prior: t.prior,
+				effect: t.effect,
+				area: t.area,
+				title: t.title,
+				prose: t.prose,
+				timeScope: t.timeScope,
+				primary: meanings
+					.filter((_, i) => evidence.meanings[i].topicIndex === index)
+					.map((m) => m.id),
+				contextual: [],
+				retire: evidence.retirements
+					.filter((r) => r.topicIndex === index)
+					.map(({ meaning, reason }) => ({ meaning, reason }))
+			}));
+			for (const t of view.prior.filter((t) => !changed.some((row) => row.prior === t.ref)))
+				topics.push({
+					destination,
+					prior: t.ref,
+					effect: 'UNCHANGED',
+					area: null,
+					title: null,
+					prose: null,
+					timeScope: null,
+					primary: [],
+					contextual: [],
+					retire: []
+				});
+			const candidate = composeCandidate(input, view, grounded, data, { topics }, false);
+			recordStagePanel(panels, 'audit', 1, [
+				{ title: 'Broker review', text: linkSources
+					? 'Validated topic structure and transcript references.'
+					: 'Validated topic structure and source evidence.' }
+			]);
+			return { candidate, provenance, unresolvedMentions: grounded.mentions };
+		}
 	} catch (error) {
 		if (error === authorityFailure) throw error;
 		// Only fixed codes may escape to operational logs.

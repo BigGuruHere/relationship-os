@@ -30,7 +30,8 @@ export async function assessBrokerConversation(
 	model: AssessmentModel,
 	authorize: () => Promise<void>,
 	signal?: AbortSignal,
-	panels: AssessmentStagePanel[] = []
+	panels: AssessmentStagePanel[] = [],
+	optionalRepairDeadline?: AbortSignal
 ) {
 	const view = modelInput(input);
 	const sourceTurns = groundingTurns(input, view);
@@ -65,27 +66,25 @@ export async function assessBrokerConversation(
 		systemPrompt: string,
 		userPrompt: string,
 		outputSchema: object,
-		repair = false
+		repair = false,
+		requestSignal = signal
 	) {
 		await verifyAccess();
 		signal?.throwIfAborted();
-		const result = await model({
-			stage,
-			repair,
-			systemPrompt,
-			userPrompt,
-			outputSchema,
-			signal
-		}).catch((error) => {
+		let result: Awaited<ReturnType<AssessmentModel>>;
+		try {
+			requestSignal?.throwIfAborted();
+			result = await model({ stage, repair, systemPrompt, userPrompt, outputSchema, signal: requestSignal });
+			requestSignal?.throwIfAborted();
+		} catch (error) {
 			signal?.throwIfAborted();
-			throw error instanceof AssessmentError
-				? error
-				: new AssessmentError(
-						error instanceof Error && error.name === 'TimeoutError'
-							? 'MODEL_TIMEOUT'
-							: 'MODEL_FAILURE'
-					);
-		});
+			if (error instanceof AssessmentError) throw error;
+			throw new AssessmentError(
+				requestSignal?.aborted || (error instanceof Error && error.name === 'TimeoutError')
+					? 'MODEL_TIMEOUT'
+					: 'MODEL_FAILURE'
+			);
+		}
 		await verifyAccess();
 		provenance.invocations.push({
 			stage,
@@ -183,7 +182,7 @@ export async function assessBrokerConversation(
 			meanings: z.array(schema),
 			unresolvedMentions: decomposition.shape.unresolvedMentions
 		});
-		const checkEvidence = async (beforeRepair?: typeof changed) =>
+		const checkEvidence = async (beforeRepair?: typeof changed, requestSignal = signal) =>
 			changed.length
 				? await invoke(
 						'audit',
@@ -200,7 +199,9 @@ export async function assessBrokerConversation(
 							})),
 							turns: view.turns
 						}),
-						z.toJSONSchema(evidenceSchema)
+						z.toJSONSchema(evidenceSchema),
+						false,
+						requestSignal
 					)
 				: undefined;
 		// Material omissions can request a rewrite. Factual grounding failures still
@@ -340,6 +341,11 @@ export async function assessBrokerConversation(
 					.max(affected.size)
 			});
 			const original = changed;
+			// Coverage-only repair and its recheck share a cutoff that leaves time to save the audited original.
+			const coverageDeadline = evidence.issues.length ? undefined : optionalRepairDeadline;
+			const repairSignal = coverageDeadline && signal
+				? AbortSignal.any([signal, coverageDeadline])
+				: coverageDeadline ?? signal;
 			// Give the writer only the held topic and its evidence window. Keep the
 			// original identity, effect and source links under server control.
 			try {
@@ -367,7 +373,8 @@ export async function assessBrokerConversation(
 						)
 					}),
 					z.toJSONSchema(repairSchema),
-					true
+					true,
+					repairSignal
 				);
 				const parsed = repairSchema.safeParse(repaired.output);
 				if (parsed.success) {
@@ -388,7 +395,7 @@ export async function assessBrokerConversation(
 							),
 							2
 						);
-						const rechecked = await checkEvidence(original);
+						const rechecked = await checkEvidence(original, repairSignal);
 						const reviewed = inspectEvidence(rechecked?.output);
 						// A coverage-only rewrite must not displace a draft that already passed grounding.
 						if (!evidence.issues.length && reviewed.issues.length)

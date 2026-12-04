@@ -97,6 +97,8 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 	delete process.env.RAILWAY_ENVIRONMENT_ID;
 	let phase = 'initial';
 	let beforeResponse;
+	let brokerRepairDeadline;
+	let brokerRepairTimedOut = false;
 	let rejectEdit = false;
 	let rejectAssessment = false;
 	let mismatchQuote = false;
@@ -110,6 +112,13 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 			'\n\nReturn strict JSON matching this schema:'
 		)[0];
 		if (process.env.RELISH_FOUNDATION_DORIAN_AUTO_LU === 'YES') {
+      if (brokerRepairDeadline && body.messages[0].content.startsWith('Extract the supported new') &&
+          JSON.parse(prompt).topics.some(topic => topic.originalDraft)) {
+        brokerRepairTimedOut = true;
+        brokerRepairDeadline.abort(new DOMException('Synthetic optional repair deadline', 'TimeoutError'));
+        assert.equal(init.signal.reason, brokerRepairDeadline.signal.reason);
+        init.signal.throwIfAborted();
+      }
       const output = brokerProviderFixture(body.messages[0].content,prompt,phase);
       return Response.json({choices:[{message:{content:JSON.stringify(output)}}]});
     }
@@ -1202,7 +1211,20 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
     assert.equal(importJob.ownerUserId,owner.user.id);
     assert.ok(importJob.sourceId);
     await makeCallDue(importJob.conversationId);
-    assert.equal(await processDorianFoundationCall(async()=>assert.fail('An import must not fetch a provider transcript.')),true);
+    // Expire only the optional recheck. The real worker must still save the audited original.
+    phase = 'dorian-import-optional-timeout';
+    brokerRepairDeadline = new AbortController();
+    try {
+      AbortSignal.timeout = (ms) => ms === 210_000 ? brokerRepairDeadline.signal : nativeTimeout(ms);
+      assert.equal(await processDorianFoundationCall(async()=>assert.fail('An import must not fetch a provider transcript.')),true);
+    } finally {
+      AbortSignal.timeout = nativeTimeout;
+      brokerRepairDeadline = undefined;
+      phase = 'dorian-import';
+    }
+    assert.equal(brokerRepairTimedOut, true);
+    assert.deepEqual((await db.query('SELECT state, failures FROM "DorianFoundationCall" WHERE id=$1', [importJobId])).rows[0],
+      { state: 'REVIEWED', failures: 0 });
     const importedReview = await operator.load({locals:devOwner,url:new URL(imported.pathname,importUrl),params:{id:importJobId},setHeaders() {}});
     assert.deepEqual(importedReview.conversation.turns.map(turn => turn.role), ['AGENT','OWNER']);
     // Reopen the encrypted report through the operator route after automatic save.
@@ -1210,6 +1232,9 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
     assert.ok(structure.items.some(item => item.text.includes('Flags: NONE')));
     assert.ok(importedReview.appliedAnalysis.some(panel => panel.heading === 'Final proposed Living Understanding v1'));
     assert.equal(importedReview.history[0].topics[0].title,'Marketing collaborator');
+    assert.equal(importedReview.history[0].topics[0].prose, 'The caller is looking for a marketing collaborator.');
+    assert.ok(importedReview.appliedAnalysis.some(panel => panel.heading === 'Evidence repair unavailable' &&
+      panel.items.some(item => item.text === 'MODEL_TIMEOUT')));
 
     // Reset the signed-in owner's Dorian LU, then create a fresh v1 from a new import.
     const resetRoute = await vite.ssrLoadModule('/src/routes/operator/living-understanding/+page.server.ts');

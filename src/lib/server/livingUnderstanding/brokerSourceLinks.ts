@@ -65,3 +65,26 @@ export function verifyBrokerSourceLinks(
 	}
 	return { topics, meanings, retirements, unresolvedMentions: [] };
 }
+
+export function brokerContextualLinks(topics: BrokerTopic[], meanings: LinkedMeaning[]) {
+	const links = new Map<number, number>();
+	for (const [index, meaning] of meanings.entries()) {
+		const structure = topics[meaning.topicIndex]?.structure;
+		const homes = new Set(structure?.contextualHomes
+			.filter(row => row.text === meaning.text).map(row => row.home));
+		if (homes.size !== 1) continue;
+		const [home] = homes;
+		const candidates = meanings.flatMap((candidate, i) => {
+			const canonical = topics[candidate.topicIndex]?.structure;
+			// A contextual membership may share a record only when the structural
+			// mapping and the exact participant evidence agree in both topics.
+			return canonical?.label === home && candidate.text === meaning.text && candidate.basis === meaning.basis &&
+				!canonical.contextualHomes.some(row => row.text === candidate.text) &&
+				candidate.evidence.length === meaning.evidence.length &&
+				candidate.evidence.every(item => meaning.evidence.some(other => other.turnId === item.turnId))
+				? [i] : [];
+		});
+		if (candidates.length === 1) links.set(index, candidates[0]);
+	}
+	return links;
+}

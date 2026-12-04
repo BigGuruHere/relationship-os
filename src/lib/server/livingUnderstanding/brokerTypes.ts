@@ -27,6 +27,7 @@ export type BrokerTopic = {
 	turns: string[];
 	sourceMeanings?: unknown;
 	retirements?: unknown;
+	structure?: { label: string; contextualHomes: { text: string; home: string }[] };
 };
 // These fields travel with the final Broker paragraph, using turn IDs instead of copied quotes.
 export const brokerSourceMeaningsShape = {

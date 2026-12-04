@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { brokerInitial } from './brokerInitial';
 import { brokerUpdate } from './brokerUpdate';
-import { verifyBrokerSourceLinks } from './brokerSourceLinks';
+import { brokerContextualLinks, verifyBrokerSourceLinks } from './brokerSourceLinks';
 import { brokerLinkedPromptVersion, type BrokerModelResponse, type Generate, type ReportSection } from './brokerTypes';
 import {
 	AssessmentError,
@@ -602,17 +602,19 @@ export async function assessBrokerConversation(
 		) {
 			if (evidence.retirements.some((r) => changed[r.topicIndex]?.effect !== 'SUPERSEDED'))
 				throw new AssessmentError('UNSUPPORTED_RETIREMENT');
-			const meanings = evidence.meanings.map(({ topicIndex, ...m }, i) => {
+			const contextualLinks = brokerContextualLinks(changed, evidence.meanings);
+			const meanings = evidence.meanings.flatMap(({ topicIndex, ...m }, i) => {
 				const topic = changed[topicIndex];
 				if (!topic || m.evidence.some((e) => e.role !== 'CONTEXT' && !topic.turns.includes(e.turnId)))
 					throw new AssessmentError('OUT_OF_TOPIC_EVIDENCE');
-				return {
+				if (contextualLinks.has(i)) return [];
+				return [{
 					...m,
 					id: 'M' + (i + 1),
 					destination,
 					area: topic.area,
 					topic: topic.title
-				};
+				}];
 			});
 			const cited = new Set(
 				meanings.flatMap((m) => m.evidence.filter((e) => e.role === 'SUPPORTS').map((e) => e.turnId))
@@ -645,10 +647,12 @@ export async function assessBrokerConversation(
 				title: t.title,
 				prose: t.prose,
 				timeScope: t.timeScope,
-				primary: meanings
-					.filter((_, i) => evidence.meanings[i].topicIndex === index)
-					.map((m) => m.id),
-				contextual: [],
+				primary: evidence.meanings.flatMap((meaning, i) =>
+					meaning.topicIndex === index && !contextualLinks.has(i) ? ['M' + (i + 1)] : []),
+				contextual: [...new Set(evidence.meanings.flatMap((meaning, i) => {
+					const home = contextualLinks.get(i);
+					return meaning.topicIndex === index && home !== undefined ? ['M' + (home + 1)] : [];
+				}))],
 				retire: evidence.retirements
 					.filter((r) => r.topicIndex === index)
 					.map(({ meaning, reason }) => ({ meaning, reason }))

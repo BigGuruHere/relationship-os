@@ -22,6 +22,7 @@ import {
 } from './brokerTypes';
 
 import { AssessmentError } from './semanticAssessment';
+import { completeBrokerPrimaryHomes, retainIndependentBrokerTopics } from './brokerStructuralRecovery';
 
 export async function brokerInitial(
 	packet: TurnPacket,
@@ -232,6 +233,15 @@ export async function brokerInitial(
 		effect: 'NEW',
 		prior: null,
 		sourceMeanings: sourceMeanings.get(topic.targetKey),
+		...(linkSources ? {
+			structure: {
+				label: topic.label,
+				contextualHomes: analysis.ownership
+					.filter(unit => unit.primaryHome && unit.primaryHome !== topic.label &&
+						unit.representedBy.includes(topic.label))
+					.map(unit => ({ text: unit.sourceExcerpt.trim(), home: unit.primaryHome }))
+			}
+		} : {}),
 		turns: [
 			...new Set<string>(topic.sourceTargetKeys.flatMap((key) => turnIds.get(String(key)) ?? []))
 		]
@@ -412,15 +422,17 @@ async function structure(
 
 	const reviewedStructured = answer.structured;
 	let finalStructured = reviewedStructured;
-	const firstAnalysis = validateTopicRestructureDraft(reviewedStructured, priorSeeds);
+	const validateStructure = packet ? completeBrokerPrimaryHomes : validateTopicRestructureDraft;
+	const firstAnalysis = validateStructure(reviewedStructured, priorSeeds);
 	let analysis = firstAnalysis;
+	let partial = packet ? retainIndependentBrokerTopics(reviewedStructured, priorSeeds, analysis) : undefined;
 
 	// Stage 8.12.14.3: validator-guided recovery. The first structural model response is
 	// deliberately not trusted merely because it is well-formed JSON. If it violates the
 	// deterministic structural contract, give the model one bounded repair pass containing the
 	// original proposal and exact validator failures. The repair may only complete/correct the
 	// structural audit. It must not reconsider source meaning or introduce new knowledge.
-	if (!analysis.validForReview && analysis.errors.length) {
+	if (!analysis.validForReview && analysis.errors.length && !partial) {
 		report(
 			'Structural validation warnings',
 			analysis.errors.map((text) => ({ title: 'Repair requested', text }))
@@ -456,13 +468,21 @@ async function structure(
 			].join('\n\n'),
 			outputSchema: restructureOutputSchema
 		});
-		const repairedAnalysis = validateTopicRestructureDraft(repairAnswer.structured, priorSeeds);
+		const repairedAnalysis = validateStructure(repairAnswer.structured, priorSeeds);
 		analysis = repairedAnalysis;
 		finalStructured = repairAnswer.structured;
+		if (packet) partial = retainIndependentBrokerTopics(finalStructured, priorSeeds, analysis);
 	}
 
 	// Use the validator's derived coverage and placement, including when the repair is held.
 	const attempt = analysis === firstAnalysis ? 1 : 2;
+	if (partial) {
+		report('Topics held for structural review', partial.held.map(seed => ({
+			title: seed.topicName,
+			text: 'A primary assignment could not be resolved for this topic or related material.'
+		})), attempt, 'PARTIAL_REVIEW');
+		analysis = partial.analysis;
+	}
 	report(
 		'Structural contamination audit',
 		analysis.audits.map((a) => ({

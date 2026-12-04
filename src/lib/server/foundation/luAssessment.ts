@@ -32,6 +32,7 @@ import {
 const extractionTimeoutMs = 90_000;
 const modelTimeoutMs = 45_000;
 const assessmentTimeoutMs = 240_000;
+const optionalBrokerRepairTimeoutMs = assessmentTimeoutMs - 30_000;
 
 function privateAssessmentModel(assessmentDeadline?: AbortSignal, extendAuditTimeout = false): AssessmentModel {
 	// Pin the configured rich LU model for all steps of one assessment.
@@ -127,7 +128,10 @@ export async function runFoundationConversationAssessment(
 		return configuredModel(request);
 	};
 	const authorize = () => verifyLuAssessment(prepare, personId, input);
-	const assessment = broker ? assessBrokerConversation(input, model, authorize, signal, options.stageReview) : selfTopics
+	const assessment = broker
+		? assessBrokerConversation(input, model, authorize, signal, options.stageReview,
+			AbortSignal.timeout(optionalBrokerRepairTimeoutMs))
+		: selfTopics
 		? assessSelfTopics(input, model, authorize, signal, options.trace, options.stageReview,
 			store.dorian ? { checkpoint, save: (value) => { structuralCheckpoint = value; }, allowPartial: options.allowPartial } : undefined)
 		: assessConversation(input, model, authorize, signal, options.trace, options.stageReview);

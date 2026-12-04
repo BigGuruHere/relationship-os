@@ -1,10 +1,12 @@
 // Synthetic provider responses for the real telephone-to-app database workflow.
 export function brokerProviderFixture(system, prompt, phase) {
-	if (system.startsWith('Repair only the indicated evidence problems')) return { topics: [] };
+	const optionalTimeout = phase === 'dorian-import-optional-timeout';
+	if (system.startsWith('Repair only the indicated evidence problems'))
+		return { topics: optionalTimeout ? [{ topicIndex: 0, prose: 'The caller wants to find a marketing collaborator.' }] : [] };
 	const goal = 'The caller is looking for a marketing collaborator.';
 	const correction = 'The caller is now looking for a documentary editor.';
 	const topics =
-		phase === 'dorian-import'
+		phase === 'dorian-import' || optionalTimeout
 			? [['Work', 'Marketing collaborator', 'T002', goal]]
 			: [
 					['Work', 'Marketing collaborator', 'T2', goal],
@@ -127,7 +129,9 @@ export function brokerProviderFixture(system, prompt, phase) {
 				? [{ topicIndex, meaning: topic.previous.meanings[0].ref, reason: 'Explicit correction.' }]
 				: []
 		),
-		issues: [],
+		issues: optionalTimeout ? [{
+			topicIndex: 0, kind: 'MATERIAL_OMISSION', detail: 'The optional refinement needs another pass.'
+		}] : [],
 		meanings: data.topics.map((t, topicIndex) => ({
 			topicIndex,
 			kind: 'PREFERENCE',

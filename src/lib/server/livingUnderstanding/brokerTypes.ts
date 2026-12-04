@@ -1,5 +1,14 @@
 // Provider-neutral inputs shared by the two Broker analysis paths.
 import type { UnderstandingCandidate } from './contracts';
+import type { AssessmentModel } from './semanticAssessment';
+
+export type BrokerModelResponse = Awaited<ReturnType<AssessmentModel>>;
+export type BrokerRetryCheckpoint = {
+	runKey: string;
+	promptVersion: string;
+	model: string | undefined;
+	responses: [string, BrokerModelResponse][];
+};
 type Topic = UnderstandingCandidate['streams'][number]['topics'][number];
 export type EvidenceTurn = { id: string; speaker: string; text: string; target: boolean };
 export type TurnPacket = {

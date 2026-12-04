@@ -298,3 +298,7 @@ The Broker evidence classification change on `fix/broker-evidence-response-recov
 ### Save independent Dorian topics before releasing the return-call gate
 
 On `fix/dorian-call-continuity`, a failed evidence field with an identifiable topic enters the existing scoped repair. A resumed initial analysis can continue with the other topic drafts if a single writer still fails. Surviving drafts must pass the structural and evidence checks. Relish flags any held topics in the private review and opens the return-call gate after the worker records the final disposition. The gate still blocks during retry or before the save has committed. If no material can pass, the review records the failure and leaves existing approved memory available. No migration or setting change. Hosted verification is pending.
+
+### Pilot automatic save from Broker source links
+
+On `fix/dorian-broker-pilot-source-links`, the existing automatic-LU opt-in uses Broker's structural review to return source links and Foundation's existing guards to save. The synthetic database replay checks that invalid links hold the affected topic, exact transcript text is inspectable, a dated correction retires the previous meaning, and phone and app launch receive the current revision. It also runs the independent evidence path through its existing retry and repair tests. No migration or live configuration change. [Rollback and hosted acceptance](LUR4_OWNER_REVIEW.md#broker-source-links-for-the-dorian-pilot)

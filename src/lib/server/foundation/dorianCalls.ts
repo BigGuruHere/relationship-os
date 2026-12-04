@@ -7,7 +7,10 @@ import { fetchElevenLabsConversation } from '$lib/server/integrations/elevenlabs
 import { capturedPeopleConversation } from '$lib/server/integrations/elevenlabs/peopleWebNote';
 import { AssessmentError, type AssessmentStagePanel } from '$lib/server/livingUnderstanding/semanticAssessment';
 import { readDorianRecentConversation, saveDorianSelfConversation } from './conversations';
-import { dorianAutomaticLuEnabled, dorianConsentVersion, dorianProviderWindowMs, foundationDorianAgent } from './dorianCallConfig';
+import {
+	dorianAutomaticLuEnabled, dorianConsentVersion, dorianIndependentEvidenceReviewEnabled,
+	dorianProviderWindowMs, foundationDorianAgent
+} from './dorianCallConfig';
 import { aad, FoundationConflict } from './evidenceRecords';
 import { FoundationDenied } from './internal';
 import { runFoundationConversationAssessment } from './luAssessment';
@@ -194,6 +197,7 @@ export async function processDorianFoundationCall(fetchConversation = fetchEleve
 		const automatic = dorianAutomaticLuEnabled();
 		const result = await runFoundationConversationAssessment(prepare, store, call.subjectId, sourceId,
 			call.runKey, { method: automatic ? 'BROKER' : 'SELF_TOPICS', stageReview, failureReference: randomUUID(), allowPartial: automatic,
+				linkBrokerSources: automatic && !dorianIndependentEvidenceReviewEnabled(),
 				onStage: (stage, repair) => progress(repair ? 'Repairing draft' : {
 					decompose: 'Discovering topics',
 					compose: 'Writing topic updates',

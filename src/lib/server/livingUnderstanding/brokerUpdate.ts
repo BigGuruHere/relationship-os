@@ -1,6 +1,8 @@
 // Adapted from Broker's authoritative longitudinal reviewer. Topic identity and custody come from Foundation.
 import { findExactCrossTopicSentenceDuplication } from './topicBoundaries';
 import {
+	brokerSourceMeaningsPrompt,
+	brokerSourceMeaningsShape,
 	renderTurns,
 	type EvidenceTurn,
 	type Generate,
@@ -25,6 +27,7 @@ export type Baseline = {
 		understanding: string;
 		temporalScope: LivingUnderstandingTemporalScope;
 		topicVersionNumber: number;
+		meanings?: { ref: string; text: string }[];
 	}[];
 };
 const EFFECTS = [
@@ -137,7 +140,8 @@ async function auditLongitudinalTopicBoundaries(
 	baseline: Baseline,
 	affectedTopics: LongitudinalImpactTopic[],
 	newTopics: LongitudinalImpactNewTopic[],
-	sourceText: string
+	sourceText: string,
+	sourceLinks?: Map<string, Pick<BrokerTopic, 'sourceMeanings' | 'retirements'>>
 ): Promise<LongitudinalBoundaryReview> {
 	const affectedById = new Map(affectedTopics.map((topic) => [topic.topicIdentityId, topic]));
 	const editableRows = [
@@ -146,14 +150,21 @@ async function auditLongitudinalTopicBoundaries(
 			kind: 'EXISTING',
 			realm: topic.realm,
 			topicName: topic.topicName,
-			understanding: topic.proposedUnderstanding
+			understanding: topic.proposedUnderstanding,
+			...(sourceLinks ? {
+				effect: topic.effect, relevantTurnIds: topic.relevantTurnIds,
+				priorMeanings: topic.effect === 'SUPERSEDED'
+					? baseline.topics.find((previous) => previous.topicIdentityId === topic.topicIdentityId)?.meanings
+					: undefined
+			} : {})
 		})),
 		...newTopics.map((topic, index) => ({
 			ref: `NEW:${index}`,
 			kind: 'NEW',
 			realm: topic.realm,
 			topicName: topic.topicName,
-			understanding: topic.proposedUnderstanding
+			understanding: topic.proposedUnderstanding,
+			...(sourceLinks ? { relevantTurnIds: topic.relevantTurnIds } : {})
 		}))
 	];
 	if (!editableRows.length) return { repairedTopicCount: 0, notes: [] };
@@ -194,7 +205,11 @@ async function auditLongitudinalTopicBoundaries(
 			'For every editable ref return exactly one topicResults row with the exact ref.',
 			'Use PASS when the proposal is already coherent. Use REPAIR when wording must be narrowed to remove duplicated or neighbouring meaning.',
 			'If repair is needed, finalUnderstanding must contain the complete repaired topic text, not merely a description of the edit.',
-			'Never rename existing topics and never move meaning into an unchanged topic by rewriting that unchanged topic.'
+			'Never rename existing topics and never move meaning into an unchanged topic by rewriting that unchanged topic.',
+			...(sourceLinks ? [
+				brokerSourceMeaningsPrompt,
+				'Use only relevantTurnIds listed for this row in EDITABLE SOURCE LINKS. For SUPERSEDED only, identify the exact prior meaning refs explicitly replaced by the new evidence. Never retire prior meanings on other effects.'
+			] : [])
 		].join('\n'),
 		userPrompt: [
 			`NEW SOURCE:
@@ -202,7 +217,10 @@ ${sourceText}`,
 			`FULL RESULTING SNAPSHOT:
 ${JSON.stringify(snapshotRows)}`,
 			`EDITABLE REFS:
-${JSON.stringify(editableRows.map((row) => row.ref))}`
+${JSON.stringify(editableRows.map((row) => row.ref))}`,
+			...(sourceLinks ? ['EDITABLE SOURCE LINKS:\n' + JSON.stringify(editableRows.map(
+				({ understanding, realm, topicName, kind, ...links }) => links
+			))] : [])
 		].join('\n\n'),
 		outputSchema: {
 			topicResults: [
@@ -211,7 +229,11 @@ ${JSON.stringify(editableRows.map((row) => row.ref))}`
 					status: 'PASS | REPAIR',
 					reason:
 						'Concise boundary assessment, including whether any overlap is legitimate cross-topic relevance, a shared theme, redundant duplication, or contamination',
-					finalUnderstanding: 'Complete final understanding for this topic only'
+					finalUnderstanding: 'Complete final understanding for this topic only',
+					...(sourceLinks ? {
+						...brokerSourceMeaningsShape,
+						retirements: [{ meaning: 'Exact prior meaning ref', reason: 'Why this was explicitly replaced' }]
+					} : {})
 				}
 			]
 		}
@@ -230,6 +252,7 @@ ${JSON.stringify(editableRows.map((row) => row.ref))}`
 			);
 		seen.add(ref);
 		const status = String(row?.status || '') === 'REPAIR' ? ('REPAIR' as const) : ('PASS' as const);
+		sourceLinks?.set(ref, { sourceMeanings: row.sourceMeanings, retirements: row.retirements });
 		const finalUnderstanding = cleanUnderstanding(row?.finalUnderstanding);
 		const reason = cleanText(row?.reason, 1200);
 		if (ref.startsWith('NEW:')) {
@@ -323,7 +346,8 @@ export async function brokerUpdate(
 	packet: TurnPacket,
 	baseline: Baseline,
 	generate: Generate,
-	report: ReportSection
+	report: ReportSection,
+	linkSources = false
 ): Promise<BrokerTopic[]> {
 	const context = renderTurns(packet.turns);
 	const inventory = baseline.topics.map((topic) => ({
@@ -411,6 +435,11 @@ export async function brokerUpdate(
 		const effect = row.effect as Effect;
 		const relevantTurnIds =
 			effect === 'UNCHANGED' ? [] : evidenceIds(row?.relevantTurnIds, targetById);
+		if (linkSources && effect !== 'UNCHANGED' && !relevantTurnIds.length) {
+			report('Topic held for source review', [{ title: topic.topicName, text: 'NO_OWNER_SUPPORT' }],
+				1, 'PARTIAL_REVIEW');
+			continue;
+		}
 		if (effect !== 'UNCHANGED' && !relevantTurnIds.length)
 			throw new Error(
 				`The proposed ${effect.toLowerCase()} effect for ${topic.topicName} lacks valid target-speaker evidence.`
@@ -490,6 +519,11 @@ export async function brokerUpdate(
 		const topicName = cleanText(row?.topicName, 120);
 		if (!realm || !topicName) throw new Error('Invalid Broker new-topic label');
 		const ids = evidenceIds(row?.relevantTurnIds, targetById);
+		if (linkSources && !ids.length) {
+			report('Topic held for source review', [{ title: topicName, text: 'NO_OWNER_SUPPORT' }],
+				1, 'PARTIAL_REVIEW');
+			continue;
+		}
 		if (!ids.length)
 			throw new Error(
 				`The proposed new topic ${realm} / ${topicName} lacks valid target-speaker evidence.`
@@ -542,12 +576,14 @@ export async function brokerUpdate(
 	// IT: A longitudinal update can be locally sensible yet still contaminate neighbouring topic
 	// boundaries when several meanings share one source turn. Audit the complete proposed snapshot,
 	// while permitting edits only to topics changed by this source.
+	const sourceLinks = linkSources ? new Map<string, Pick<BrokerTopic, 'sourceMeanings' | 'retirements'>>() : undefined;
 	const boundary = await auditLongitudinalTopicBoundaries(
 		generate,
 		baseline,
 		affectedTopics,
 		newTopics,
-		renderTurns(packet.turns)
+		renderTurns(packet.turns),
+		sourceLinks
 	);
 
 	const labels = new Map([
@@ -570,16 +606,18 @@ export async function brokerUpdate(
 			prose: t.proposedUnderstanding,
 			timeScope: t.temporalScope,
 			effect: t.effect,
-			turns: t.relevantTurnIds
+			turns: t.relevantTurnIds,
+			...sourceLinks?.get(t.topicIdentityId)
 		})),
-		...newTopics.map((t) => ({
+		...newTopics.map((t, i) => ({
 			prior: null,
 			area: t.realm,
 			title: t.topicName,
 			prose: t.proposedUnderstanding,
 			timeScope: t.temporalScope,
 			effect: 'NEW' as const,
-			turns: t.relevantTurnIds
+			turns: t.relevantTurnIds,
+			...sourceLinks?.get('NEW:' + i)
 		}))
 	];
 }

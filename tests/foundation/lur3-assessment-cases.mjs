@@ -85,7 +85,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 	const previousFetch = globalThis.fetch;
 	const env = ['DATING_REVISION_MODEL', 'OPENAI_API_KEY', 'RELISH_FOUNDATION_LU_REVIEW', 'APP_ORIGIN_DEV',
 		'RELISH_FOUNDATION_DORIAN', 'RELISH_FOUNDATION_DORIAN_AGENT_ID', 'RELISH_FOUNDATION_DORIAN_TOOL_SECRET',
-		'RELISH_FOUNDATION_DORIAN_AUTO_LU',
+		'RELISH_FOUNDATION_DORIAN_AUTO_LU', 'RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW',
 		'ELEVENLABS_API_KEY', 'APP_ORIGIN', 'RAILWAY_ENVIRONMENT_ID', 'RELISH_LEGAL_DOCUMENTS_PUBLISHED',
 		'RELISH_PILOT_TERMS_VERSION', 'RELISH_PILOT_CONVERSATIONAL_TERMS', 'RELISH_FOUNDATION_DORIAN_PHONE_AGENT_ID',
 		'RELISH_CONTROL_PLANE_ENABLED', 'RELISH_CONTROL_PLANE_ENV', 'RELISH_FOUNDATION_DORIAN_CONSOLE',
@@ -115,6 +115,8 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 			'\n\nReturn strict JSON matching this schema:'
 		)[0];
 		if (process.env.RELISH_FOUNDATION_DORIAN_AUTO_LU === 'YES') {
+      if (process.env.RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW !== 'YES')
+        assert.doesNotMatch(body.messages[0].content, /^(Extract the supported new|Repair only the indicated evidence problems)/);
       if (phase === 'dorian-mixed') {
         const evidence = body.messages[0].content.startsWith('Extract the supported new');
         brokerRequests.push(evidence ? 'Evidence review' : prompt.split('\n', 1)[0]);
@@ -1029,6 +1031,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.equal((await startTelephone('conv_phone_first_busy')).mode, 'PROCESSING_ONLY');
 		assert.equal((await (await finishCall(phoneVars.conversation_id, 'synthetic-phone-agent')).json()).status, 'foundation_call_recorded');
 		process.env.RELISH_FOUNDATION_DORIAN_AUTO_LU = 'YES';
+		process.env.RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW = 'YES';
 		phase = 'dorian-mixed';
 		const collaboratorQuote = 'I am looking for a marketing collaborator.';
 		brokerTopicTimeout = true;
@@ -1125,6 +1128,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.doesNotMatch(JSON.stringify(appContinuation.response.initiation.dynamicVariables), /equity/i);
 		assert.equal(appContinuation.response.initiation.dynamicVariables.last_call_summary, '');
 		phase = 'dorian-correction';
+		delete process.env.RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW;
 		// The provider event reaches the shared queue without a browser callback.
 		const appId = appContinuation.conversationId;
 		await db.query('UPDATE "DorianFoundationCall" SET "nextAttemptAt"=$1 WHERE "conversationId"=$2',
@@ -1218,6 +1222,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.equal(await count('FoundationLuRevision'), revisionsBeforeQuiet);
 
     // A pasted transcript uses the same worker and saves to the signed-in Dev owner's LU.
+    process.env.RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW = 'YES';
     phase = 'dorian-import';
     const importRoute = await vite.ssrLoadModule('/src/routes/operator/dorian-foundation/+page.server.ts');
     const importUrl = new URL('/operator/dorian-foundation', process.env.APP_ORIGIN_DEV);
@@ -1326,11 +1331,22 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
     await redirectTo(rerun());
     assert.equal((await rerun()).status, 409);
     await makeCallDue(importJob.conversationId);
+    // The default pilot path saves supported material without an independent model review.
+    delete process.env.RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW;
+    phase = 'dorian-import-linked';
     await processDorianFoundationCall(async()=>assert.fail('A replay must reuse the stored transcript.'));
     assert.equal(await count('FoundationSource'), sourceCount);
     const afterReplay = await resetRoute.load(resetPage);
     assert.equal(afterReplay.current.revision, 1);
     assert.notEqual(afterReplay.current.revisionId, beforeReset.current.revisionId);
+    const partial = await operator.load({locals:devOwner,url:rerunUrl,params:{id:importJobId},setHeaders() {}});
+    assert.equal(partial.analysisIssue, 'PARTIAL_REVIEW');
+    assert.deepEqual(partial.history[0].topics.map(topic => topic.title), ['Marketing collaborator']);
+    assert.ok(partial.appliedAnalysis.some(panel => panel.heading === 'Topic held for source review' &&
+      panel.items.some(item => item.title === 'Equity decision' && item.text === 'INVALID_SOURCE_LINK')));
+    rerunUrl.searchParams.set('evidence', partial.history[0].topics[0].versionId);
+    const linked = await operator.load({locals:devOwner,url:rerunUrl,params:{id:importJobId},setHeaders() {}});
+    assert.deepEqual(linked.history[0].topics[0].evidence.map(item => item.quote), [collaboratorQuote]);
 
 
 	} finally {

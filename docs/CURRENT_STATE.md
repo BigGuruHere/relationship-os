@@ -439,3 +439,7 @@ The `fix/broker-evidence-response-recovery` branch saves otherwise valid evidenc
 ### Dorian partial analysis reviews
 
 Dorian asks a returning caller to wait while the previous call is still processing. The private conversation review list flags timeouts, held evidence and partial saves. When supported topics have been saved, the call finishes processing and eligible saved memory can be used on the next call. Hosted verification is pending. No migration or setting change.
+
+### Broker source links for the Dorian pilot
+
+On `fix/dorian-broker-pilot-source-links`, automatic Dorian analysis saves eligible topics using source turn IDs returned by Broker's structural review. Invalid references are flagged in private review. The unchanged evidence-review pipeline remains available through `RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW=YES`. A synthetic database replay exercised a partial first save, a follow-up correction and both call initiation payloads. Real-model timing and hosted Dev verification are pending. No migration is required.

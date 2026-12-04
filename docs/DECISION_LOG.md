@@ -4,6 +4,10 @@ Status: living record of product and architecture choices. Updated 2026-11-09. L
 
 These entries preserve **why**, not every implementation detail. If a decision is reconsidered, add a dated supersession note instead of deleting the earlier record. An implemented feature can lag an agreed direction.
 
+## Dorian pilot memory review
+
+Accepted 2026-12-04. Keep Broker's discovery, writing and structural review in the automatic path. Validate transcript references in Foundation and save independently eligible topics before reopening calls. The extra model pass caught a material omission in a private replay, but its repair and recheck timed out and no memory saved from that attempt. The independent check remains available for comparison and rollback. Source links show what the model relied on. They do not independently establish that every interpretation is correct. [Workflow and rollback](foundation/LUR4_OWNER_REVIEW.md#broker-source-links-for-the-dorian-pilot)
+
 ## D-029 Ordinary onboarding and an incremental production launch
 
 Accepted 2026-11-08. Establish the actual production app for ordinary new users with a small, complete feature set, then add features in stages. Develop and verify in DEV before promoting the same code. Product onboarding must not depend on generated test accounts, invitation cohorts, signup-email allowlists or a separate sandbox for selected users. Automated fixtures and isolated development databases remain engineering tools, not the onboarding mechanism.

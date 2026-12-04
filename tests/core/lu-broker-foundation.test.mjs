@@ -348,6 +348,25 @@ test('Broker discovery context reaches structural validation and the bounded rep
 	);
 });
 
+test('an unfamiliar meaning kind preserves checked evidence without another model call', async () => {
+	const source = input('I enjoy creative work with other people.');
+	const checked = evidence(first);
+	checked.meanings[0].kind = 'Unsupported private label';
+	let requests = 0;
+	const replies = model([discovery, writing, review(), checked]);
+	const result = await assessBrokerConversation(source, (request) => {
+		requests++;
+		return replies(request);
+	}, allow);
+	assert.equal(requests, 4);
+	assert.equal(result.candidate.streams[0].topics[0].prose, first);
+	assert.equal(result.candidate.meanings[0].kind, 'OTHER');
+	assert.equal(result.candidate.meanings[0].evidence[0].quote, source.packet.text);
+	const diagnostic = result.provenance.stageReview.find(p => p.heading === 'Evidence classification repaired');
+	assert.deepEqual(diagnostic.items, [{ title: 'meanings.0.kind', text: 'invalid_value' }]);
+	assert.ok(!JSON.stringify(result.provenance.stageReview).includes('Unsupported private label'));
+});
+
 test('invalid evidence output names the rejected field without exposing its value', async () => {
 	// Simulate a malformed response after a successful structural review.
 	const panels = [];

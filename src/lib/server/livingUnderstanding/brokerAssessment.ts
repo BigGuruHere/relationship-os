@@ -182,6 +182,16 @@ export async function assessBrokerConversation(
 			meanings: z.array(schema),
 			unresolvedMentions: decomposition.shape.unresolvedMentions
 		});
+		// The kind is descriptive metadata. Use the existing generic kind for unfamiliar labels
+		// while requiring the rest of the evidence response to pass its original schema.
+		const evidenceWithGenericKind = evidenceSchema.extend({
+			meanings: z.array(schema.extend({
+				kind: z.string().trim().min(1).transform((value) => {
+					const known = schema.shape.kind.safeParse(value);
+					return known.success ? known.data : 'OTHER' as const;
+				})
+			}))
+		});
 		const checkEvidence = async (beforeRepair?: typeof changed, requestSignal = signal) =>
 			changed.length
 				? await invoke(
@@ -217,11 +227,14 @@ export async function assessBrokerConversation(
 			);
 		}
 		function inspectEvidence(output: unknown) {
-			const parsed = evidenceSchema.safeParse(output);
+			const original = evidenceSchema.safeParse(output);
+			const parsed = original.success ? original : evidenceWithGenericKind.safeParse(output);
 			if (!parsed.success) {
-				describeValidationFailure('Evidence response validation', parsed.error);
+				describeValidationFailure('Evidence response validation', original.success ? parsed.error : original.error);
 				throw new AssessmentError('BROKER_INVALID_EVIDENCE_RESPONSE');
 			}
+			if (!original.success)
+				describeValidationFailure('Evidence classification repaired', original.error);
 			// A repeated wording issue can be checked independently in each paragraph.
 			// Other whole-review failures still require the existing global hold.
 			const issues = parsed.data.issues

@@ -20,12 +20,15 @@ import {
 } from './brokerTypes';
 
 import { AssessmentError } from './semanticAssessment';
+import { completeBrokerPrimaryHomes, retainIndependentBrokerTopics } from './brokerStructuralRecovery';
 
 export async function brokerInitial(
 	packet: TurnPacket,
 	sourceId: string,
 	generate: Generate,
-	report: ReportSection
+	report: ReportSection,
+	allowPartialWrites = false,
+	recoverStructure = false
 ): Promise<BrokerTopic[]> {
 	const data = { packet, context: renderTurns(packet.turns) };
 	const inventoryText = '[]';
@@ -93,7 +96,7 @@ export async function brokerInitial(
 		report('Discovery validation', [
 			{ title: 'Areas retained', text: areas.length + ' of ' + count + ' can proceed to writing.' },
 			...discovery.errors.map((detail) => ({ title: 'Discovery finding', text: detail }))
-		]);
+		], 1, recoverStructure && areas.length !== count ? 'PARTIAL_REVIEW' : undefined);
 		if (!areas.length) throw new AssessmentError('BROKER_DISCOVERY_NO_VALID_AREAS');
 	}
 
@@ -113,15 +116,19 @@ export async function brokerInitial(
 	);
 	const groups = consolidateSemanticAreasForRevision(areas);
 	const seeds: Seed[] = [];
+	const writtenAreas = new Set<string>();
 	const turnIds = new Map<string, string[]>();
 	async function writeGroup(group: (typeof groups)[number]) {
 		const label = group.realm + ' / ' + group.topicName;
 		const topicTurns = packet.targetTurns.filter((turn) => group.relevantTurnIds.includes(turn.id));
 		const topicContext = renderTurns(topicTurns);
 		const boundaryReasons: string[] = group.reasons;
-		const excludedAreaSummaries = groups
-			.filter((other) => other !== group)
-			.map((other) => other.realm + ' / ' + other.topicName);
+		// Broker's writers use the reasons for nearby areas to keep shared turns in scope.
+		const ownAreas = new Set(group.sourceAreaIds);
+		const excludedAreaSummaries = areas
+			.filter((area) => !ownAreas.has(area.areaId))
+			.map((area) => area.realm + ' / ' + area.topicName + ': ' + area.reason)
+			.slice(0, 12);
 		const oldText = '[]';
 		const result = await generate<{
 			revisedUnderstanding?: unknown;
@@ -129,7 +136,8 @@ export async function brokerInitial(
 			newKnowledge?: unknown;
 		}>({
 			purpose: 'dating_private_semantic_area_revision_experiment',
-			systemPrompt: semanticAreaWritingPrompt,
+			systemPrompt: semanticAreaWritingPrompt + '\n' +
+				'Preserve explicit reasons, trade-offs, preferences and timing that explain this topic. If a reason also relates to a neighbouring topic, include the aspect that explains this topic without repeating the neighbouring topic’s main point. Keep practical distinctions between what the participant can do now, what they intend to explore, and what they may need later.',
 			userPrompt: [
 				`SEMANTIC AREA: ${label}`,
 				`SEMANTIC BOUNDARY:\n${boundaryReasons.length ? boundaryReasons.map((reason) => `- ${reason}`).join('\n') : `- Keep the understanding strictly within ${label}.`}`,
@@ -160,7 +168,8 @@ export async function brokerInitial(
 			packet.targetTurns,
 			packet.turns
 		);
-		if (draft.errors.length || !draft.summary) throw new Error('Invalid Broker topic');
+		if (draft.errors.length || !draft.summary) throw new AssessmentError('BROKER_INVALID_TOPIC_DRAFT');
+		for (const areaId of group.sourceAreaIds) writtenAreas.add(areaId);
 		const seed = {
 			targetKey: group.targetKey,
 			topicName: label,
@@ -174,27 +183,43 @@ export async function brokerInitial(
 		);
 		return seed;
 	}
-	// Observe all in-flight model requests before surfacing any error to the worker.
+	// Retry the missing writers first. On a resumed run, a local failure can leave
+	// complete siblings eligible for structural validation and source review.
+	const held: { title: string; text: string }[] = [];
 	for (let offset = 0; offset < groups.length; offset += 3) {
-		const wave = await Promise.allSettled(groups.slice(offset, offset + 3).map(writeGroup));
-		for (const result of wave) {
-			if (result.status === 'rejected') throw result.reason;
-			seeds.push(result.value);
+		const batch = groups.slice(offset, offset + 3);
+		const wave = await Promise.allSettled(batch.map(writeGroup));
+		for (const [index, result] of wave.entries()) {
+			if (result.status === 'fulfilled') {
+				seeds.push(result.value);
+				continue;
+			}
+			const reason = result.reason;
+			if (!(reason instanceof AssessmentError) ||
+				(reason.reason !== 'BROKER_INVALID_TOPIC_DRAFT' &&
+					(!allowPartialWrites || !['MODEL_TIMEOUT', 'MODEL_FAILURE'].includes(reason.reason))))
+				throw reason;
+			const group = batch[index];
+			held.push({ title: group.realm + ' / ' + group.topicName, text: reason.reason });
 		}
 	}
+	if (held.length) {
+		report('Topic drafts held for review', held, 1, 'PARTIAL_REVIEW');
+		if (!seeds.length) throw new AssessmentError('BROKER_NO_WRITTEN_TOPICS');
+	}
 	if (!seeds.length) return [];
-	// Broker supplies discovered operational knowledge to both the initial review and its repair.
-	const operationalPacket = units.map(
-		({ unitId, kind, certainty, statement, operationalReasons }) => ({
+	// Give structural review only the operational knowledge belonging to written areas.
+	const operationalPacket = units
+		.filter(unit => unit.areaIds.some(areaId => writtenAreas.has(areaId)))
+		.map(({ unitId, kind, certainty, statement, operationalReasons }) => ({
 			unitId,
 			kind,
 			certainty,
 			statement,
 			operationalReasons,
 			status: 'ACTIVE'
-		})
-	);
-	const analysis = await structure(seeds, operationalPacket, generate, report);
+		}));
+	const analysis = await structure(seeds, operationalPacket, generate, report, recoverStructure);
 	if (!analysis.validForReview || analysis.errors.length)
 		throw new Error('Invalid Broker structural review');
 	return analysis.proposedTopics.map((topic) => ({
@@ -230,7 +255,8 @@ async function structure(
 	priorSeeds: Seed[],
 	operationalPacket: OperationalUnit[],
 	generate: Generate,
-	report: ReportSection
+	report: ReportSection,
+	recoverStructure: boolean
 ) {
 	const topicPacket = priorSeeds.map((seed) => ({
 		targetKey: seed.targetKey,
@@ -360,27 +386,31 @@ async function structure(
 			'Compare meaning units across ALL prior topics for semantic identity. If two units are equivalent or substantially overlap, declare them in semanticOverlapGroups even when they use different wording. Equivalent/overlapping units must converge on the same primary semantic home rather than becoming duplicate knowledge under different topics. The server derives completion independently; do not assume the audit is complete merely because you set a boolean.',
 			'Use MULTIPLE_INDEPENDENT_CONCEPTS only when the concepts have materially different semantic purposes or genuinely require different primary semantic homes. Use COHERENT_MULTI_DIMENSIONAL when a topic contains several distinguishable dimensions that share one durable semantic purpose and can remain together without hiding a different ownership boundary. If an audit identifies MULTIPLE_INDEPENDENT_CONCEPTS, the proposed structure must actually give those meanings at least two distinct primary semantic homes. COHERENT_MULTI_DIMENSIONAL does not by itself require a split.',
 			'Canonical-anchor assignment must follow purpose/context. The reason for each proposed topic must explicitly explain why its anchored meaning fits that topic by purpose, not merely by a shared noun or activity name.',
-			'Self-audit every mapped meaning unit for fidelity and primary-home fit. Any STRENGTHENED, WEAKENED, INFERRED, TEMPORAL_SHIFT, SURFACE_ONLY or AMBIGUOUS primary mapping makes the proposal unsafe for adoption; revise the proposal instead of accepting it.',
+			recoverStructure
+				? 'Self-audit every mapped meaning for fidelity and primary-home fit. Correct any changed meaning or timeline. If the meaning is preserved but its best home is uncertain, retain it in the best-fitting proposed topic and report the ambiguity in primaryHomeFit.'
+				: 'Self-audit every mapped meaning unit for fidelity and primary-home fit. Any STRENGTHENED, WEAKENED, INFERRED, TEMPORAL_SHIFT, SURFACE_ONLY or AMBIGUOUS primary mapping makes the proposal unsafe for adoption; revise the proposal instead of accepting it.',
 			'Do not infer consent, sharing permission, confirmation, or relationship status.',
 			'Return the complete proposed topic structure, not only topics you want to change.'
 		].join('\n'),
 		userPrompt: [
 			`CURRENT TOPIC UNDERSTANDINGS:\n${JSON.stringify(topicPacket)}`,
-			`CURRENT OPERATIONAL KNOWLEDGE (context only, not a requirement to create topics):\n${JSON.stringify(operationalPacket)}`
+			`CURRENT OPERATIONAL KNOWLEDGE (context only, not a requirement to create topics):\n${JSON.stringify(operationalPacket)}`,
 		].join('\n\n'),
 		outputSchema: restructureOutputSchema
 	});
 
 	const reviewedStructured = answer.structured;
-	const firstAnalysis = validateTopicRestructureDraft(reviewedStructured, priorSeeds);
+	const validateStructure = recoverStructure ? completeBrokerPrimaryHomes : validateTopicRestructureDraft;
+	const firstAnalysis = validateStructure(reviewedStructured, priorSeeds);
 	let analysis = firstAnalysis;
+	let partial = recoverStructure ? retainIndependentBrokerTopics(reviewedStructured, priorSeeds, analysis) : undefined;
 
 	// Stage 8.12.14.3: validator-guided recovery. The first structural model response is
 	// deliberately not trusted merely because it is well-formed JSON. If it violates the
 	// deterministic structural contract, give the model one bounded repair pass containing the
 	// original proposal and exact validator failures. The repair may only complete/correct the
 	// structural audit. It must not reconsider source meaning or introduce new knowledge.
-	if (!analysis.validForReview && analysis.errors.length) {
+	if (!analysis.validForReview && analysis.errors.length && !partial) {
 		report(
 			'Structural validation warnings',
 			analysis.errors.map((text) => ({ title: 'Repair requested', text }))
@@ -404,22 +434,35 @@ async function structure(
 					'Repair internal metadata contradictions directly: KEEP requires keepCoherent=true when there is no genuine contamination or title problem. If KEEP is not coherent, change recommendedOperation to the structurally appropriate alternative.'
 				],
 				'MULTIPLE_INDEPENDENT_CONCEPTS requires distinct canonical homes. COHERENT_MULTI_DIMENSIONAL may remain one topic when the dimensions share one durable purpose.',
-				'Return the COMPLETE repaired review, not a patch or explanation.'
+				'Return the COMPLETE repaired review, not a patch or explanation.',
 			].join('\n'),
 			userPrompt: [
 				`CURRENT TOPIC UNDERSTANDINGS:\n${JSON.stringify(topicPacket)}`,
 				`CURRENT OPERATIONAL KNOWLEDGE (context only):\n${JSON.stringify(operationalPacket)}`,
 				`INVALID STRUCTURAL REVIEW:\n${JSON.stringify(reviewedStructured)}`,
-				`DETERMINISTIC VALIDATOR FAILURES:\n${JSON.stringify(analysis.errors)}`
+				`DETERMINISTIC VALIDATOR FAILURES:\n${JSON.stringify(analysis.errors)}`,
 			].join('\n\n'),
 			outputSchema: restructureOutputSchema
 		});
-		const repairedAnalysis = validateTopicRestructureDraft(repairAnswer.structured, priorSeeds);
+		const repairedAnalysis = validateStructure(repairAnswer.structured, priorSeeds);
 		analysis = repairedAnalysis;
+		if (recoverStructure) partial = retainIndependentBrokerTopics(repairAnswer.structured, priorSeeds, analysis);
 	}
 
 	// Use the validator's derived coverage and placement, including when the repair is held.
 	const attempt = analysis === firstAnalysis ? 1 : 2;
+	if (analysis.placementWarnings.length) {
+		report('Topic placement warnings', analysis.placementWarnings.map(text => ({
+			title: 'Placement flagged for review', text
+		})), attempt);
+	}
+	if (partial) {
+		report('Topics held for structural review', partial.held.map(seed => ({
+			title: seed.topicName,
+			text: 'The meaning or its primary assignment could not be verified for this topic or related material.'
+		})), attempt, 'PARTIAL_REVIEW');
+		analysis = partial.analysis;
+	}
 	report(
 		'Structural contamination audit',
 		analysis.audits.map((a) => ({

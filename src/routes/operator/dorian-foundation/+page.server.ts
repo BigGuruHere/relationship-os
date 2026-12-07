@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { prisma } from '$lib/db';
 import {
-	dorianAutomaticLuEnabled,
+	dorianAnalysisIssueForReview, dorianAutomaticLuEnabled,
 	dorianImportPrefix,
 	foundationDorianAvailable
 } from '$lib/server/foundation/dorianCallConfig';
@@ -74,6 +74,7 @@ export const load: PageServerLoad = async ({ locals, url, setHeaders }) => {
 			conversationId: true,
 			createdAt: true,
 			state: true,
+			analysisIssue: true,
 			sourceId: true,
 			phoneChannelId: true
 		}
@@ -81,10 +82,11 @@ export const load: PageServerLoad = async ({ locals, url, setHeaders }) => {
 	return {
 		importId: locals.env === 'dev' && dorianAutomaticLuEnabled() ? randomUUID() : null,
 		defaultUtcTime: new Date().toISOString().slice(0, 16),
-		calls: calls.map(({ id, conversationId, createdAt, state, sourceId, phoneChannelId }) => ({
+		calls: calls.map(({ id, conversationId, createdAt, state, analysisIssue, sourceId, phoneChannelId }) => ({
 			id,
 			at: createdAt.toISOString(),
 			state,
+			analysisIssue: dorianAnalysisIssueForReview(state, analysisIssue),
 			canReview: Boolean(sourceId),
 			channel: conversationId.startsWith(dorianImportPrefix)
 				? 'Transcript import'

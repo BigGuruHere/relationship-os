@@ -146,14 +146,14 @@ async function auditLongitudinalTopicBoundaries(
 			kind: 'EXISTING',
 			realm: topic.realm,
 			topicName: topic.topicName,
-			understanding: topic.proposedUnderstanding
+			understanding: topic.proposedUnderstanding,
 		})),
 		...newTopics.map((topic, index) => ({
 			ref: `NEW:${index}`,
 			kind: 'NEW',
 			realm: topic.realm,
 			topicName: topic.topicName,
-			understanding: topic.proposedUnderstanding
+			understanding: topic.proposedUnderstanding,
 		}))
 	];
 	if (!editableRows.length) return { repairedTopicCount: 0, notes: [] };
@@ -194,7 +194,7 @@ async function auditLongitudinalTopicBoundaries(
 			'For every editable ref return exactly one topicResults row with the exact ref.',
 			'Use PASS when the proposal is already coherent. Use REPAIR when wording must be narrowed to remove duplicated or neighbouring meaning.',
 			'If repair is needed, finalUnderstanding must contain the complete repaired topic text, not merely a description of the edit.',
-			'Never rename existing topics and never move meaning into an unchanged topic by rewriting that unchanged topic.'
+			'Never rename existing topics and never move meaning into an unchanged topic by rewriting that unchanged topic.',
 		].join('\n'),
 		userPrompt: [
 			`NEW SOURCE:
@@ -202,7 +202,7 @@ ${sourceText}`,
 			`FULL RESULTING SNAPSHOT:
 ${JSON.stringify(snapshotRows)}`,
 			`EDITABLE REFS:
-${JSON.stringify(editableRows.map((row) => row.ref))}`
+${JSON.stringify(editableRows.map((row) => row.ref))}`,
 		].join('\n\n'),
 		outputSchema: {
 			topicResults: [
@@ -211,7 +211,7 @@ ${JSON.stringify(editableRows.map((row) => row.ref))}`
 					status: 'PASS | REPAIR',
 					reason:
 						'Concise boundary assessment, including whether any overlap is legitimate cross-topic relevance, a shared theme, redundant duplication, or contamination',
-					finalUnderstanding: 'Complete final understanding for this topic only'
+					finalUnderstanding: 'Complete final understanding for this topic only',
 				}
 			]
 		}
@@ -323,7 +323,8 @@ export async function brokerUpdate(
 	packet: TurnPacket,
 	baseline: Baseline,
 	generate: Generate,
-	report: ReportSection
+	report: ReportSection,
+	allowPartial = false
 ): Promise<BrokerTopic[]> {
 	const context = renderTurns(packet.turns);
 	const inventory = baseline.topics.map((topic) => ({
@@ -411,6 +412,11 @@ export async function brokerUpdate(
 		const effect = row.effect as Effect;
 		const relevantTurnIds =
 			effect === 'UNCHANGED' ? [] : evidenceIds(row?.relevantTurnIds, targetById);
+		if (allowPartial && effect !== 'UNCHANGED' && !relevantTurnIds.length) {
+			report('Topic held for source review', [{ title: topic.topicName, text: 'NO_OWNER_SUPPORT' }],
+				1, 'PARTIAL_REVIEW');
+			continue;
+		}
 		if (effect !== 'UNCHANGED' && !relevantTurnIds.length)
 			throw new Error(
 				`The proposed ${effect.toLowerCase()} effect for ${topic.topicName} lacks valid target-speaker evidence.`
@@ -490,6 +496,11 @@ export async function brokerUpdate(
 		const topicName = cleanText(row?.topicName, 120);
 		if (!realm || !topicName) throw new Error('Invalid Broker new-topic label');
 		const ids = evidenceIds(row?.relevantTurnIds, targetById);
+		if (allowPartial && !ids.length) {
+			report('Topic held for source review', [{ title: topicName, text: 'NO_OWNER_SUPPORT' }],
+				1, 'PARTIAL_REVIEW');
+			continue;
+		}
 		if (!ids.length)
 			throw new Error(
 				`The proposed new topic ${realm} / ${topicName} lacks valid target-speaker evidence.`
@@ -570,7 +581,7 @@ export async function brokerUpdate(
 			prose: t.proposedUnderstanding,
 			timeScope: t.temporalScope,
 			effect: t.effect,
-			turns: t.relevantTurnIds
+			turns: t.relevantTurnIds,
 		})),
 		...newTopics.map((t) => ({
 			prior: null,
@@ -579,7 +590,7 @@ export async function brokerUpdate(
 			prose: t.proposedUnderstanding,
 			timeScope: t.temporalScope,
 			effect: 'NEW' as const,
-			turns: t.relevantTurnIds
+			turns: t.relevantTurnIds,
 		}))
 	];
 }

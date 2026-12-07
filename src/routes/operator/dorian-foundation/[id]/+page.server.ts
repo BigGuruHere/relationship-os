@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { prisma } from '$lib/db';
 import { readPersonConversation } from '$lib/server/foundation/conversations';
 import { requeueDorianAnalysis } from '$lib/server/foundation/dorianCalls';
-import { dorianImportPrefix, foundationDorianAvailable } from '$lib/server/foundation/dorianCallConfig';
+import { dorianAnalysisIssueForReview, dorianImportPrefix, foundationDorianAvailable } from '$lib/server/foundation/dorianCallConfig';
 import { aad, FoundationConflict } from '$lib/server/foundation/evidenceRecords';
 import { FoundationDenied } from '$lib/server/foundation/internal';
 import {
@@ -63,7 +63,7 @@ export const load: PageServerLoad = async ({ locals, url, params, setHeaders }) 
 			analysisStage: call.lease && call.nextAttemptAt.getTime() > Date.now() ? call.analysisStage
 				: call.lease ? 'Waiting for a worker to resume'
 				: call.analysisIssue ? 'Waiting to retry analysis' : 'Waiting for analysis',
-			analysisIssue: ['QUEUED', 'HELD', 'FAILED'].includes(call.state) ? call.analysisIssue : null,
+			analysisIssue: dorianAnalysisIssueForReview(call.state, call.analysisIssue),
 			importState: read.dorian?.conversationId.startsWith(dorianImportPrefix) ? call.state : null, stale: call.state === 'READY' && !candidate, enabled: true,
 			appliedAnalysis: candidateId && call.state === 'REVIEWED'
 				? await readAppliedDorianAnalysis(store, conversation.sourceVersion) : undefined,

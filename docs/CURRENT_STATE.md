@@ -415,3 +415,43 @@ The production webhook dispatch branch enables the Dev-tested Foundation dispatc
 The Dev Dorian dispatch branch replaces the supervised ten-second Foundation call poll with webhook and operator-triggered dispatch. Startup recovers durable pending jobs, and retry timers exist only while work is pending. Agent Console snapshots refresh at startup and on call activity. Production keeps its existing runner. Hosted Dev delivery and Neon idle verification are pending.
 
 The production environment cleanup branch makes the Agent Console refresh interval optional and records the Development-to-production Dorian settings and migration delta in [production Dorian configuration](foundation/PRODUCTION_DORIAN_CONFIGURATION.md). Railway and Neon production settings still need release verification.
+
+### Broker topic evidence on Foundation (2026-12-03)
+
+On `integrate/broker-foundation-lu` from Development `6d3e6624`, the existing Broker topic writer again receives the neighbouring-area reasons from discovery. The Foundation adapter catches missing or ambiguous participant support during the existing scoped repair instead of letting those local problems stop candidate assembly. Independently checked material can be saved automatically. An isolated synthetic database replay exercised immutable revisions, automatic correction, source evidence and both next-call payloads. A real-model comparison against the old saved Broker pair and hosted Dev verification remain open. [Workflow and save checks](foundation/LUR4_OWNER_REVIEW.md#automatic-broker-review-on-foundation-2026-12-03)
+
+### Broker topic nuance (2026-12-04)
+
+On `fix/broker-lu-preserve-nuance`, the initial Foundation Broker writer keeps stated reasons, trade-offs, preferences and timing when they explain a topic. The existing evidence review can send a material omission with a clear topic and participant source to the bounded paragraph repair. Incidental omissions remain private observations. A rewrite for coverage alone that introduces an evidence failure leaves the checked original intact. The combined branch includes the evidence handling from PR #131. Hosted comparison is pending. No migration or setting change.
+
+### Resume Broker analysis after a model timeout
+
+The `fix/resume-broker-analysis` branch reuses completed Broker discovery, writing and structure requests from the encrypted failed review when the same worker job retries. The transcript version, eligible baseline, model and exact request still have to match. Required evidence review runs against the assembled draft. Hosted verification is pending. No migration or setting change.
+
+### Dorian coverage repair deadline
+
+The `fix/dorian-optional-repair-timeout` branch gives Broker's optional omission rewrite and its evidence recheck a cutoff 30 seconds before the overall analysis deadline. A timeout in that optional work leaves the previously audited draft eligible for automatic saving. Required evidence checks keep their existing deadlines. No migration or setting change. Hosted verification is pending.
+
+### Broker evidence classification recovery
+
+The `fix/broker-evidence-response-recovery` branch saves otherwise valid evidence when the model uses an unfamiliar meaning kind. Foundation records it as the existing generic `OTHER` kind and shows the field path in private review. Exact citations, attribution, evidence roles and the rest of the response still pass the existing validators. No migration or setting change. Hosted replay is pending.
+
+### Dorian partial analysis reviews
+
+Dorian asks a returning caller to wait while the previous call is still processing. The private conversation review list flags timeouts, held evidence and partial saves. When supported topics have been saved, the call finishes processing and eligible saved memory can be used on the next call. Hosted verification is pending. No migration or setting change.
+
+### Broker source links for the Dorian pilot
+
+On `fix/dorian-broker-pilot-source-links`, automatic Dorian analysis saves eligible topics using source turn IDs returned by Broker's structural review. Invalid references are flagged in private review. The unchanged evidence-review pipeline remains available through `RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW=YES`. A synthetic database replay exercised a partial first save, a follow-up correction and both call initiation payloads. Real-model timing and hosted Dev verification are pending. No migration is required.
+
+### Dorian partial structural review
+
+The `fix/dorian-structural-partial-save` branch completes missing primary assignments when the pilot draft names exactly one eligible home. When the remaining findings are confined to ambiguous ownership, the worker validates and saves independent topics and flags the held topics privately. Two topics with the same checked statement and source can share one saved statement through a contextual link. Hosted verification is pending. No migration or setting change.
+
+### Dorian saves Broker's accepted paragraphs
+
+On `fix/dorian-broker-topic-save`, the automatic pilot saves Broker's finished paragraphs using the participant turns already selected during discovery or follow-up analysis. The structural prompt no longer requests sentence-level source links or separate classifications for saving. The independent review remains available through the existing setting. Private source eligibility, revision history and the return-call wait continue to apply. The funding-pause regression is covered locally. Hosted verification is pending. No migration or setting change.
+
+### Dorian saves faithfully represented details despite placement warnings
+
+On `fix/dorian-save-supported-placement`, the automatic Broker path treats placement-only warnings as advisory and chooses a primary topic from existing faithful mappings. A warning appears in the private review. If a topic changes the meaning or timeline, the worker holds the affected material and can save a validated independent subset. No migration or setting change. Hosted verification is pending.

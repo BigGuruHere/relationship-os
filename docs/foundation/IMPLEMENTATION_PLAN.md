@@ -278,3 +278,39 @@ Production Dorian webhook dispatch, feature branch. The Railway production servi
 Dorian Dev event dispatch, feature branch. Signed post-call events wake the existing durable processor. Started calls have a delayed fallback when delivery is missing. Operator imports and reruns also wake processing. Verify automatic saving without a poller and idle compute suspension on Dev. There is no migration. Redeploy the previous commit to restore the polling worker.
 
 Production Dorian configuration cleanup, feature branch. The console refresh setting is optional with a validated override. The release guide records the Git migration delta and the settings needed per enabled channel. No new migration. The actual Railway variable inventory and production migration history remain unverified. Rollback by code revert requires restoring an explicit refresh setting if it was removed.
+
+### Automatic Broker participant evidence
+
+The `integrate/broker-foundation-lu` branch restores Broker’s adjacent area descriptions and makes the existing Foundation grounding rules available to topic repair. The synthetic database replay exercises a consented telephone v1 with an unsupported sibling, a signed in-app follow-up that replaces a topic and adds a new one, both provider initiation payloads, and the earlier revision’s evidence. Focused tests exercise an exact acknowledgement inside a partially supported paragraph. No migration, environment setting or cohort change. Reverting the application change preserves saved Foundation revisions. Hosted replay requires this branch on Dev with the existing automatic setting enabled, an authorised isolated owner account, and the two original conversation sources and saved Broker revisions for comparison.
+
+### Resume completed Broker model requests on automatic retry
+
+The `fix/resume-broker-analysis` branch reuses the existing encrypted, source-bound failed review for completed discovery, composition and structural model responses. The model and exact request must match the original worker run. The disposable worker replay injects timeouts during topic writing and evidence review. It checks that the retry requests the unfinished topic, runs evidence review before saving and preserves the same source. No migration or configuration change. Revert the code to restore the previous retry behavior. Hosted verification is pending.
+
+### Preserve nuance in Broker topic paragraphs
+
+The `fix/broker-lu-preserve-nuance` branch asks the initial writer to retain explicitly stated explanations and practical timing within the topic they explain. The existing evidence repair can restore a material omission from an already-authorised participant turn. A coverage-only rewrite that fails grounding falls back to the checked prose. Synthetic regressions exercise successful repair, rejected rewrites and automatic saving with source custody and cross-channel recall. Hosted acceptance compares the saved paragraphs with the original participant conversation for reasons, preferences and the distinction between present capacity and later plans. No migration, new setting or rollout change. A code revert preserves saved revisions.
+
+The optional Broker paragraph rewrite and its recheck use an earlier cutoff on `fix/dorian-optional-repair-timeout`. The disposable import replay injects an optional recheck timeout and verifies that the original audited paragraph saves in the same attempt. The main analysis deadline and required grounding still apply. Hosted verification is pending. No migration or setting change. Revert the application change to restore the previous timing.
+
+The Broker evidence classification change on `fix/broker-evidence-response-recovery` gives an unfamiliar meaning kind the existing generic `OTHER` classification. The verified revision retains the original paragraph and source evidence without a new model request. Synthetic tests cover an unfamiliar label, rejected attribution metadata and saving through the isolated Dorian worker. No migration or rollout change. Revert the code to restore the previous validation behavior.
+
+### Save independent Dorian topics before releasing the return-call gate
+
+On `fix/dorian-call-continuity`, a failed evidence field with an identifiable topic enters the existing scoped repair. A resumed initial analysis can continue with the other topic drafts if a single writer still fails. Surviving drafts must pass the structural and evidence checks. Relish flags any held topics in the private review and opens the return-call gate after the worker records the final disposition. The gate still blocks during retry or before the save has committed. If no material can pass, the review records the failure and leaves existing approved memory available. No migration or setting change. Hosted verification is pending.
+
+### Pilot automatic save from Broker source links
+
+On `fix/dorian-broker-pilot-source-links`, the existing automatic-LU opt-in uses Broker's structural review to return source links and Foundation's existing guards to save. The synthetic database replay checks that invalid links hold the affected topic, exact transcript text is inspectable, a dated correction retires the previous meaning, and phone and app launch receive the current revision. It also runs the independent evidence path through its existing retry and repair tests. No migration or live configuration change. [Rollback and hosted acceptance](LUR4_OWNER_REVIEW.md#broker-source-links-for-the-dorian-pilot)
+
+### Save independent topics after an ambiguous structural assignment
+
+On `fix/dorian-structural-partial-save`, a unique, already checked primary assignment is completed in code and revalidated. For remaining ownership-only failures, dependent proposals are held together and the retained set must pass the structural and transcript-link checks. The private review flags the held topics. Identical source-backed meanings with an explicit structural mapping share one statement with primary and contextual topic links. Tests cover clear and competing homes and a partial save through the real database worker. Hosted verification is pending. No migration or setting change. Revert the change to restore the previous validation behavior.
+
+### Store the Broker paragraph with its existing topic source
+
+On `fix/dorian-broker-topic-save`, the default automatic path takes the authorised participant turns from Broker's accepted topic and stores the complete paragraph in the existing Foundation revision format. Earlier topic sources remain provenance dependencies when the paragraph is revised. Prior revisions retain their own prose, and current recall uses the new paragraph. Verification covers the funding correction, retained source links, creation and follow-up through the existing worker, and the independent review setting. Hosted verification is pending. No migration or configuration change. Revert the code to restore the prior pilot behavior.
+
+### Preserve supported material when topic placement is uncertain
+
+On `fix/dorian-save-supported-placement`, the automatic first-save path treats topic-placement wording as a private warning when fidelity and timing checks pass. Relish selects an existing faithful primary mapping and permits contextual use elsewhere. Changed meaning or timing remains a hold for the affected topics and any related topics. The worker validates the independent set again before saving. Local coverage includes competing homes, a vocabulary mismatch, changed meaning and timing, and an automatic partial save in the disposable database. Hosted verification is pending. No migration or configuration change.

@@ -97,6 +97,117 @@ const discovery = {
 	operationalKnowledge: []
 };
 const writing = { revisedUnderstanding: first, existingKnowledge: [], newKnowledge: [] };
+
+for (const outcome of ['clear', 'ambiguous', 'different wording', 'changed meaning', 'changed timing']) {
+	test('pilot preserves independent topics when placement is ' + outcome, async () => {
+		const shared = 'The participant values creative collaboration in planning community events.';
+		const other = 'The participant enjoys tinkering with old clocks.';
+		const areas = [
+			['Work', 'Creative work', shared],
+			['Community', 'Event planning', other],
+			['Home', 'Restoring clocks', 'The participant would like a quiet workshop at home.']
+		];
+		const sourceText = areas.map(([, , prose]) => prose).join('\n');
+		const source = input(sourceText);
+		let start = 0;
+		source.packet.turns = areas.map(([, , prose], i) => {
+			const turn = { id: 'T' + (i + 1), speakerId: 'owner', start, end: start + prose.length };
+			start = turn.end + 1;
+			return turn;
+		});
+		const structural = { ...review(), topicAudits: [], proposedTopics: [] };
+		for (const [i, [realm, title, prose]] of areas.entries()) {
+			const target = 'suggested:' + realm.toLowerCase() + '::' + title.toLowerCase();
+			const ref = target + '#M1';
+			const { topicAudits: [audit], proposedTopics: [topic] } = review();
+			structural.topicAudits.push({ ...audit, targetKey: target,
+				meaningUnits: [{ ...audit.meaningUnits[0], sourceExcerpt: prose, purposeContext: prose }] });
+			structural.proposedTopics.push({
+				...topic, targetKey: target, realm, topicName: title, reason: prose,
+				sourceTargetKeys: [target], proposedUnderstanding: prose, meaningUnitRefs: [ref],
+				primaryMeaningUnitRefs: i === 0 ? [] : [ref],
+				meaningChecks: [{ ...topic.meaningChecks[0], meaningUnitRef: ref, proposedMeaning: prose }]
+			});
+		}
+		const [work, community] = structural.proposedTopics;
+		// Work can be the primary home while the same detail also informs Community.
+		community.meaningUnitRefs.push(key + '#M1');
+		community.meaningChecks.push({ ...work.meaningChecks[0],
+			primaryHomeFit: outcome === 'ambiguous' ? 'PURPOSE_CONTEXT_FIT' : 'AMBIGUOUS' });
+		community.proposedUnderstanding += ' ' + shared;
+		community.sourceTargetKeys.push(key);
+		if (outcome === 'different wording') {
+			structural.topicAudits[0].meaningUnits[0].purposeContext = 'Describes a preference for mutually useful engagement.';
+			work.reason = 'The activity fits an ongoing project.';
+		}
+		if (outcome === 'changed meaning') community.meaningChecks[1].fidelity = 'STRENGTHENED';
+		if (outcome === 'changed timing') {
+			work.primaryMeaningUnitRefs = [key + '#M1'];
+			work.temporalScope = 'HISTORICAL';
+		}
+		const responses = model([
+			{ ...discovery, areas: areas.map(([realm, title], i) => ({
+				...discovery.areas[0], suggestedRealm: realm, suggestedTopic: title, relevantTurnIds: ['T' + (i + 1)]
+			})) },
+			...areas.map(([, , revisedUnderstanding]) => ({ ...writing, revisedUnderstanding })),
+			structural
+		]);
+		const result = await assessBrokerConversation(source, responses, allow, undefined, [], undefined, undefined, true);
+		const saved = result.candidate.streams[0].topics.map(topic => topic.title).sort();
+		const heldBack = ['changed meaning', 'changed timing'].includes(outcome);
+		assert.deepEqual(saved, heldBack ? ['Restoring clocks'] : ['Creative work', 'Event planning', 'Restoring clocks']);
+		assert.equal(result.provenance.invocations.length, 5);
+		const held = result.provenance.stageReview.find(panel => panel.heading === 'Topics held for structural review');
+		assert.equal(Boolean(held), heldBack);
+		const warning = result.provenance.stageReview.find(panel => panel.heading === 'Topic placement warnings');
+		assert.equal(Boolean(warning), ['ambiguous', 'different wording'].includes(outcome));
+		if (outcome === 'ambiguous')
+			assert.match(warning.items[0].text, /Selected Work \/ Creative work as the primary topic/);
+		if (heldBack) assert.equal(held.items.length, 2);
+		else {
+			const [meaning] = result.candidate.meanings.filter(row => row.text === shared);
+			assert.equal(result.candidate.meanings.filter(row => row.text === shared).length, 1);
+			const topics = result.candidate.streams[0].topics;
+			assert.ok(topics.find(topic => topic.title === 'Creative work').meaningIds.includes(meaning.id));
+			const event = topics.find(topic => topic.title === 'Event planning');
+			assert.match(event.prose, /values creative collaboration/);
+			assert.deepEqual(result.candidate.meanings.find(row => row.id === event.meaningIds[0]).evidence
+				.map(item => item.turnId).sort(), ['T1', 'T2']);
+		}
+	});
+}
+
+test('pilot saves Broker’s funding correction from the topic reference alone', async () => {
+	const turn = 'I’ll hold off on investor outreach until the three private trials are done.';
+	const source = input(turn);
+	source.packet.baselines[0].revisionId = 'revision-one';
+	source.packet.baselines[0].topics = [
+		{ topicId: 'funding', versionId: 'funding-v1', meaningVersionIds: ['funding-meaning-v1'] }
+	];
+	source.prior = [{
+		subjectId: 'self', perspectiveId: 'view-self', topicId: 'funding', versionId: 'funding-v1',
+		area: 'Work', title: 'Startup funding', timeScope: 'CURRENT', sourceAt: null,
+		prose: 'The participant wants to start investor outreach.',
+		meanings: [{ versionId: 'funding-meaning-v1', text: 'The participant wants to start investor outreach.' }]
+	}];
+	const revised = 'The participant will hold off on investor outreach until the three private trials finish.';
+	const provider = model([
+		{ topicEffects: [{ topicIdentityId: 'P1', effect: 'QUALIFIED', relevantTurnIds: ['T1'] }], newTopics: [] },
+		{ revisedUnderstanding: revised },
+		{ topicResults: [{ ref: 'P1', status: 'PASS', finalUnderstanding: revised }] }
+	]);
+	const result = await assessBrokerConversation(source, (request) => {
+		assert.doesNotMatch(JSON.stringify(request.outputSchema), /sourceMeanings/);
+		return provider(request);
+	}, allow, undefined, [], undefined, undefined, true);
+	const [topic] = result.candidate.streams[0].topics;
+	assert.equal(topic.topicId, 'funding');
+	assert.equal(topic.previousVersionId, 'funding-v1');
+	assert.equal(topic.prose, revised);
+	assert.deepEqual(topic.retainedMeaningVersionIds, ['funding-meaning-v1']);
+	assert.deepEqual(result.candidate.meanings.map(row => row.evidence[0].quote), [turn]);
+});
+
 test('three calls create, expand and add distinct topics while preserving earlier evidence', async () => {
 	const initial = input('I enjoy creative work with other people.');
 	const panels = [];
@@ -348,11 +459,30 @@ test('Broker discovery context reaches structural validation and the bounded rep
 	);
 });
 
+test('an unfamiliar meaning kind preserves checked evidence without another model call', async () => {
+	const source = input('I enjoy creative work with other people.');
+	const checked = evidence(first);
+	checked.meanings[0].kind = 'Unsupported private label';
+	let requests = 0;
+	const replies = model([discovery, writing, review(), checked]);
+	const result = await assessBrokerConversation(source, (request) => {
+		requests++;
+		return replies(request);
+	}, allow);
+	assert.equal(requests, 4);
+	assert.equal(result.candidate.streams[0].topics[0].prose, first);
+	assert.equal(result.candidate.meanings[0].kind, 'OTHER');
+	assert.equal(result.candidate.meanings[0].evidence[0].quote, source.packet.text);
+	const diagnostic = result.provenance.stageReview.find(p => p.heading === 'Evidence classification repaired');
+	assert.deepEqual(diagnostic.items, [{ title: 'meanings.0.kind', text: 'invalid_value' }]);
+	assert.ok(!JSON.stringify(result.provenance.stageReview).includes('Unsupported private label'));
+});
+
 test('invalid evidence output names the rejected field without exposing its value', async () => {
 	// Simulate a malformed response after a successful structural review.
 	const panels = [];
 	const malformed = evidence(first);
-	malformed.meanings[0].basis = 'private invalid value';
+	malformed.meanings[0].topicIndex = 'private invalid value';
 	await assert.rejects(
 		assessBrokerConversation(
 			input('I enjoy creative work.'),
@@ -364,7 +494,7 @@ test('invalid evidence output names the rejected field without exposing its valu
 		(e) => e.reason === 'BROKER_INVALID_EVIDENCE_RESPONSE'
 	);
 	const diagnostic = panels.find((p) => p.heading === 'Evidence response validation');
-	assert.deepEqual(diagnostic.items, [{ title: 'meanings.0.basis', text: 'invalid_value' }]);
+	assert.deepEqual(diagnostic.items, [{ title: 'meanings.0.topicIndex', text: 'invalid_type' }]);
 	assert.ok(!JSON.stringify(panels).includes('private invalid value'));
 });
 
@@ -397,6 +527,39 @@ test('a focused evidence repair saves the supported meaning after removing unsup
 		result.provenance.stageReview.some((panel) => panel.heading === 'Evidence repair preview')
 	);
 });
+
+for (const grounded of [true, false]) {
+	test('material nuance gets one repair and ' + (grounded ? 'saves with evidence' : 'preserves the checked original on failure'), async () => {
+		// Synthetic analogue of the missing reason and now-versus-later distinction.
+		const source = input('I enjoy creative work with other people. For now I can edit short clips myself. I want to finish my evening classes before taking on a full film because I need more time for it.');
+		const nuance = 'For now the participant can edit short clips and wants to finish evening classes before taking on a full film so they have time for it.';
+		const repaired = first + ' ' + nuance;
+		const omission = { topicIndex: 0, kind: 'MATERIAL_OMISSION', detail: 'T1 explains what they can do now and why a full film comes later.' };
+		const check = evidence(first);
+		if (grounded) check.meanings.push(evidence(nuance).meanings[0]);
+		else check.issues.push({ topicIndex: 0, kind: 'UNSUPPORTED_CLAIM', detail: 'The rewrite invents an ongoing project.' });
+		let repairs = 0;
+		const replies = model([discovery, writing, review(), { ...evidence(first), issues: [omission] },
+			{ topics: [{ topicIndex: 0, prose: grounded ? repaired : repaired + ' They have started filming.' }] }, check
+		]);
+		const result = await assessBrokerConversation(source, (request) => {
+			if (request.userPrompt.startsWith('SEMANTIC AREA:')) {
+				assert.match(request.systemPrompt, /explicit reasons, trade-offs, preferences and timing/);
+			}
+			if (request.repair && request.stage === 'compose') {
+				repairs++;
+				const { topics } = JSON.parse(request.userPrompt);
+				assert.deepEqual(topics[0].findings, [omission]);
+				assert.deepEqual(topics[0].turns.map((turn) => turn.id), ['T1']);
+			}
+			return replies(request);
+		}, allow);
+		assert.equal(repairs, 1);
+		assert.equal(result.candidate.streams[0].topics[0].prose, grounded ? repaired : first);
+		assert.deepEqual(result.candidate.meanings.map((meaning) => meaning.text), grounded ? [first, nuance] : [first]);
+		assert.ok(result.candidate.meanings.every((meaning) => meaning.evidence[0].quote === source.packet.text));
+	});
+}
 
 test('the repaired topic stays held when its recheck catches lost supported meaning', async () => {
 	const issue = {
@@ -480,6 +643,9 @@ for (const repairSucceeds of [true, false]) {
 			const result = await assessBrokerConversation(
 				source,
 				(request) => {
+					if (request.userPrompt.startsWith('SEMANTIC AREA: Work / Creative work')) {
+						assert.match(request.userPrompt, /Work \/ Clock repair: A separate activity\./);
+					}
 					if (request.repair && request.stage === 'compose') {
 						const { topics } = JSON.parse(request.userPrompt);
 						assert.deepEqual(
@@ -508,6 +674,47 @@ for (const repairSucceeds of [true, false]) {
 		}
 	);
 }
+
+test('a repeatedly timed-out topic writer leaves the completed sibling eligible', async () => {
+	const creative = 'I enjoy creative work with other people.';
+	const clock = 'I like repairing mechanical clocks on Saturdays.';
+	const source = input(creative + '\n' + clock);
+	source.packet.turns[0].end = creative.length;
+	source.packet.turns.push({
+		id: 'T2', speakerId: 'owner', start: creative.length + 1, end: source.packet.text.length
+	});
+	const discover = {
+		...discovery,
+		areas: [
+			...discovery.areas,
+			{
+				suggestedRealm: 'Work', suggestedTopic: 'Clock repair', impact: 'SIGNIFICANT',
+				reason: 'A separate activity.', relevantTurnIds: ['T2']
+			}
+		]
+	};
+	const checkpoints = new Map();
+	const initial = model([discover, writing]);
+	let timeouts = 0;
+	const provider = (otherwise) => (request) => {
+		if (request.userPrompt.startsWith('SEMANTIC AREA: Work / Clock repair')) {
+			timeouts++;
+			throw new DOMException('Fixture timeout', 'TimeoutError');
+		}
+		return otherwise(request);
+	};
+	const assess = (provider) =>
+		assessBrokerConversation(source, provider, allow, undefined, [], undefined, checkpoints);
+	await assert.rejects(assess(provider(initial)), (error) => error.reason === 'MODEL_TIMEOUT');
+	const result = await assess(provider(model([review(), evidence(first)])));
+	assert.equal(timeouts, 2);
+	assert.deepEqual(result.candidate.streams[0].topics.map((topic) => topic.title), ['Creative work']);
+	assert.equal(result.candidate.meanings[0].evidence[0].quote, creative);
+	assert.deepEqual(
+		result.provenance.stageReview.find((panel) => panel.reason === 'PARTIAL_REVIEW').items,
+		[{ title: 'Work / Clock repair', text: 'MODEL_TIMEOUT' }]
+	);
+});
 
 for (const repaired of [true, false]) {
 	test(
@@ -555,6 +762,35 @@ for (const repaired of [true, false]) {
 		}
 	);
 }
+
+test('an exact acknowledgement cannot displace a supported meaning in the same paragraph', async () => {
+	const creative = 'I enjoy creative work with other people.';
+	const acknowledgement = 'Okay.';
+	const source = input(creative + '\n' + acknowledgement);
+	source.packet.turns.push({
+		id: 'T2', speakerId: 'owner', start: creative.length + 1, end: source.packet.text.length
+	});
+	source.packet.turns[0].end = creative.length;
+	const unsupported = 'The participant has committed to making a film.';
+	const paragraph = first + ' ' + unsupported;
+	const badEvidence = evidence(first);
+	badEvidence.meanings.push({
+		...evidence(unsupported).meanings[0],
+		evidence: [{ turnId: 'T2', quote: acknowledgement, role: 'SUPPORTS' }]
+	});
+	const result = await assessBrokerConversation(source, model([
+		{ ...discovery, areas: [{ ...discovery.areas[0], relevantTurnIds: ['T1', 'T2'] }] },
+		{ ...writing, revisedUnderstanding: paragraph },
+		JSON.parse(JSON.stringify(review()).replaceAll(first, paragraph)),
+		badEvidence,
+		{ topics: [] },
+		evidence(first)
+	]), allow);
+	assert.equal(result.candidate.streams[0].topics[0].prose, first);
+	assert.deepEqual(result.candidate.meanings.map((meaning) => meaning.evidence[0].quote), [creative]);
+	assert.ok(result.provenance.stageReview.some((panel) => panel.heading === 'Citation validation' &&
+		panel.items.some((item) => item.text.includes('AMBIGUOUS_ASSENT'))));
+});
 
 test('a larger discovery preserves a supported area after twelve rejected entries', async () => {
 	// Invalid context references must stay outside writing and final evidence.

@@ -7,7 +7,10 @@ import { fetchElevenLabsConversation } from '$lib/server/integrations/elevenlabs
 import { capturedPeopleConversation } from '$lib/server/integrations/elevenlabs/peopleWebNote';
 import { AssessmentError, type AssessmentStagePanel } from '$lib/server/livingUnderstanding/semanticAssessment';
 import { readDorianRecentConversation, saveDorianSelfConversation } from './conversations';
-import { dorianAutomaticLuEnabled, dorianConsentVersion, dorianProviderWindowMs, foundationDorianAgent } from './dorianCallConfig';
+import {
+	dorianAutomaticLuEnabled, dorianConsentVersion, dorianIndependentEvidenceReviewEnabled,
+	dorianProviderWindowMs, foundationDorianAgent
+} from './dorianCallConfig';
 import { aad, FoundationConflict } from './evidenceRecords';
 import { FoundationDenied } from './internal';
 import { runFoundationConversationAssessment } from './luAssessment';
@@ -194,6 +197,7 @@ export async function processDorianFoundationCall(fetchConversation = fetchEleve
 		const automatic = dorianAutomaticLuEnabled();
 		const result = await runFoundationConversationAssessment(prepare, store, call.subjectId, sourceId,
 			call.runKey, { method: automatic ? 'BROKER' : 'SELF_TOPICS', stageReview, failureReference: randomUUID(), allowPartial: automatic,
+				saveBrokerTopics: automatic && !dorianIndependentEvidenceReviewEnabled(),
 				onStage: (stage, repair) => progress(repair ? 'Repairing draft' : {
 					decompose: 'Discovering topics',
 					compose: 'Writing topic updates',
@@ -207,7 +211,7 @@ export async function processDorianFoundationCall(fetchConversation = fetchEleve
 			return true;
 		}
 		await prisma.dorianFoundationCall.updateMany({
-			where, data: { state: result.outcome === 'READY' ? 'READY' : 'NO_CHANGE', candidateId: result.candidateId, lease: null, analysisFindingsEnc: null }
+			where, data: { state: result.outcome === 'READY' ? 'READY' : 'NO_CHANGE', candidateId: result.candidateId, lease: null, analysisIssue: null, analysisFindingsEnc: null }
 		});
 	} catch (cause) {
 		// Evidence or audit failures are held for inspection. Retry transient failures

@@ -234,7 +234,7 @@ const common = [
 	'Unknown names stay unresolved. Do not assume someone mentioned is the selected person or infer reciprocal views or disclosure permission.'
 ].join('\n');
 
-export function modelInput(input: AssessmentInput) {
+export function modelInput(input: AssessmentInput, includePriorMeaningText = true) {
 	const { packet } = input;
 	const speakers = new Map(packet.speakers.map((s) => [s.id, s.role]));
 	const turns = packet.turns.map((t) => ({
@@ -269,14 +269,14 @@ export function modelInput(input: AssessmentInput) {
 			prose,
 			timeScope,
 			sourceAt,
-			meanings: meanings.map(({ ref, text, observedAt, kind, basis, uncertainty }) => ({
+			meanings: includePriorMeaningText ? meanings.map(({ ref, text, observedAt, kind, basis, uncertainty }) => ({
 				ref,
 				text,
 				observedAt,
 				kind,
 				basis,
 				uncertainty
-			}))
+			})) : []
 		})
 	);
 	const source = {
@@ -298,51 +298,48 @@ const acknowledgement =
 const nonCommitment =
 	/^(?:(?:maybe|yeah|right|okay)[,; ]+)*(?:but )?i (?:really )?(?:do not|don't) know[\p{P}\p{Z}\s]*$/iu;
 const binaryAnswer = /^(?:yes|no)[\p{P}\p{Z}\s]*$/iu;
-export function grounding(
-	input: AssessmentInput,
+export function groundingTurns(input: AssessmentInput, view: ReturnType<typeof modelInput>) {
+	return new Map(input.packet.turns.map((turn, index) => [
+		turn.id, { ...turn, ...view.turns[index], index }
+	]));
+}
+
+// Use the same source-role and assent checks in topic repair and final candidate validation.
+export function groundMeaningEvidence(
+	sourceVersionId: string,
 	view: ReturnType<typeof modelInput>,
-	data: z.infer<typeof decomposition>,
-	provenance: Meaning['generation']
+	turns: ReturnType<typeof groundingTurns>,
+	citations: z.infer<typeof cite>[],
+	requireSubstantiveSupport = true
 ) {
-	const { packet } = input;
-	const turns = new Map(
-		packet.turns.map((t, index) => [t.id, { ...t, ...view.turns[index], index }])
-	);
-	const ownerTurns = view.turns.filter((t) => t.role === 'OWNER');
-	const ids = new Set<string>();
-	const covered = new Set<string>();
-	const meanings: Meaning[] = [];
-	const repairedCitations: { meaningId: string; turnId: string; role: Meaning['evidence'][number]['role'] }[] = [];
-	for (const unit of data.meanings) {
-		const target = view.destinations.find((d) => d.ref === unit.destination);
-		check(target && !ids.has(unit.id), 'MEANING_DESTINATION');
-		ids.add(unit.id);
-		const evidence: Meaning['evidence'] = [];
-		let speakerId: string | undefined;
-		for (const citation of unit.evidence) {
-			const t = turns.get(citation.turnId);
-			check(t, 'UNKNOWN_TURN');
-			let quote = citation.quote ?? t.text;
-			const first = t.text.indexOf(quote);
-			const unique = first >= 0 && t.text.indexOf(quote, first + 1) < 0;
-			// Resolve a unique exact match server-side. A repeated phrase still
-			// requires an exact local offset, even if both matches have the same speaker.
-			let index = unique ? first : citation.offset ?? -1;
-			if (citation.quote !== null && first < 0) {
-				// Widen an unmatched excerpt to the same immutable turn. Keep the
-				// claim and citation role for the independent semantic audit.
-				citation.quote = null;
-				delete citation.offset;
-				quote = t.text;
-				index = 0;
-				repairedCitations.push({ meaningId: unit.id, turnId: t.id, role: citation.role });
-			}
-			check(quote.length && (citation.quote !== null || citation.offset === undefined), 'INVALID_QUOTE');
-			check(index >= 0 && t.text.slice(index, index + quote.length) === quote, 'INVALID_QUOTE');
-			// Subsequent model stages receive the validated offset if one was supplied.
-			if (citation.offset !== undefined) citation.offset = index;
-			if (citation.role !== 'CONTEXT') check(t.role === 'OWNER', 'NON_OWNER_EVIDENCE');
-			if (citation.role === 'SUPPORTS') {
+	const repairedCitations: Pick<Meaning['evidence'][number], 'turnId' | 'role'>[] = [];
+	const evidence: Meaning['evidence'] = [];
+	let speakerId: string | undefined;
+	for (const citation of citations) {
+		const t = turns.get(citation.turnId);
+		check(t, 'UNKNOWN_TURN');
+		let quote = citation.quote ?? t.text;
+		const first = t.text.indexOf(quote);
+		const unique = first >= 0 && t.text.indexOf(quote, first + 1) < 0;
+		// Resolve a unique exact match server-side. A repeated phrase still
+		// requires an exact local offset, even if both matches have the same speaker.
+		let index = unique ? first : citation.offset ?? -1;
+		if (citation.quote !== null && first < 0) {
+			// Widen an unmatched excerpt to the same immutable turn. Keep the
+			// claim and citation role for the independent semantic audit.
+			citation.quote = null;
+			delete citation.offset;
+			quote = t.text;
+			index = 0;
+			repairedCitations.push({ turnId: t.id, role: citation.role });
+		}
+		check(quote.length && (citation.quote !== null || citation.offset === undefined), 'INVALID_QUOTE');
+		check(index >= 0 && t.text.slice(index, index + quote.length) === quote, 'INVALID_QUOTE');
+		// Subsequent model stages receive the validated offset if one was supplied.
+		if (citation.offset !== undefined) citation.offset = index;
+		if (citation.role !== 'CONTEXT') check(t.role === 'OWNER', 'NON_OWNER_EVIDENCE');
+		if (citation.role === 'SUPPORTS') {
+			if (requireSubstantiveSupport) {
 				check(
 					!acknowledgement.test(quote.trim()) && !nonCommitment.test(t.text.trim()),
 					'AMBIGUOUS_ASSENT'
@@ -355,7 +352,7 @@ export function grounding(
 						t.text.trim() === quote.trim() &&
 							preceding?.role === 'AGENT' &&
 							preceding.text.trim().endsWith('?') &&
-							unit.evidence.some(
+							citations.some(
 								(e) =>
 									e.role === 'CONTEXT' && e.turnId === preceding.id &&
 									(e.quote === null || e.quote === preceding.text)
@@ -363,20 +360,49 @@ export function grounding(
 						'AMBIGUOUS_ASSENT'
 					);
 				}
-				check(!speakerId || speakerId === t.speakerId, 'NON_OWNER_EVIDENCE');
-				speakerId = t.speakerId;
-				covered.add(t.id);
 			}
-			evidence.push({
-				sourceVersionId: packet.source.versionId,
-				turnId: t.id,
-				start: t.start + index,
-				end: t.start + index + quote.length,
-				quote,
-				role: citation.role
-			});
+			check(!speakerId || speakerId === t.speakerId, 'NON_OWNER_EVIDENCE');
+			speakerId = t.speakerId;
 		}
-		check(speakerId, 'NO_OWNER_SUPPORT');
+		evidence.push({
+			sourceVersionId,
+			turnId: t.id,
+			start: t.start + index,
+			end: t.start + index + quote.length,
+			quote,
+			role: citation.role
+		});
+	}
+	check(speakerId, 'NO_OWNER_SUPPORT');
+	return { evidence, speakerId, repairedCitations };
+}
+
+export function grounding(
+	input: AssessmentInput,
+	view: ReturnType<typeof modelInput>,
+	data: z.infer<typeof decomposition>,
+	provenance: Meaning['generation'],
+	requireSubstantiveSupport = true
+) {
+	const { packet } = input;
+	const turns = groundingTurns(input, view);
+	const ownerTurns = view.turns.filter((t) => t.role === 'OWNER');
+	const ids = new Set<string>();
+	const covered = new Set<string>();
+	const meanings: Meaning[] = [];
+	const repairedCitations: { meaningId: string; turnId: string; role: Meaning['evidence'][number]['role'] }[] = [];
+	for (const unit of data.meanings) {
+		const target = view.destinations.find((d) => d.ref === unit.destination);
+		check(target && !ids.has(unit.id), 'MEANING_DESTINATION');
+		ids.add(unit.id);
+		const { evidence, speakerId, repairedCitations: repaired } = groundMeaningEvidence(
+			packet.source.versionId, view, turns, unit.evidence, requireSubstantiveSupport
+		);
+		for (const citation of evidence)
+			if (citation.role === 'SUPPORTS') covered.add(citation.turnId);
+		repairedCitations.push(...repaired.map((citation) => ({
+			meaningId: unit.id, ...citation
+		})));
 		meanings.push({
 			id: unit.id,
 			subjectId: target.subjectId,

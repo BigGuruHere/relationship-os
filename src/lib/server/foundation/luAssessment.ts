@@ -1,5 +1,5 @@
-import { brokerRequestKey } from '../livingUnderstanding/brokerTypes';
-import { assessBrokerConversation } from '../livingUnderstanding/brokerAssessment';
+import { brokerTopicPromptVersion, brokerRequestKey } from '../livingUnderstanding/brokerTypes';
+import { assessBrokerConversation, brokerPromptVersion } from '../livingUnderstanding/brokerAssessment';
 import { assessSelfTopics, isSelfTopicPromptVersion, type SelfTopicCheckpoint } from '../livingUnderstanding/selfTopicAssessment';
 // Application orchestration for the internal Foundation assessment operation.
 // The review route grants admission and records the owner decision separately.
@@ -23,6 +23,7 @@ import {
 	readLuCandidateForReview,
 	stableTopicKey,
 	resumeLuAssessment,
+	resumeBrokerRetry,
 	resumeLuStructuralReview,
 	storeLuCandidate,
 	storeLuFailedReview,
@@ -32,6 +33,7 @@ import {
 const extractionTimeoutMs = 90_000;
 const modelTimeoutMs = 45_000;
 const assessmentTimeoutMs = 240_000;
+const optionalBrokerRepairTimeoutMs = assessmentTimeoutMs - 30_000;
 
 function privateAssessmentModel(assessmentDeadline?: AbortSignal, extendAuditTimeout = false): AssessmentModel {
 	// Pin the configured rich LU model for all steps of one assessment.
@@ -85,7 +87,7 @@ export async function assessFoundationConversation(
 	personId: string,
 	sourceId: string,
 	requestKey: string,
-	options: { signal?: AbortSignal; sourceVersionId?: string; trace?: AssessmentTrace; stageReview?: AssessmentStagePanel[]; failureReference?: string; method?: 'SELF_TOPICS' | 'BROKER'; allowPartial?: boolean; onStage?: (stage: Parameters<AssessmentModel>[0]['stage'], repair?: boolean) => Promise<void> } = {}
+	options: { signal?: AbortSignal; sourceVersionId?: string; trace?: AssessmentTrace; stageReview?: AssessmentStagePanel[]; failureReference?: string; method?: 'SELF_TOPICS' | 'BROKER'; allowPartial?: boolean; saveBrokerTopics?: boolean; onStage?: (stage: Parameters<AssessmentModel>[0]['stage'], repair?: boolean) => Promise<void> } = {}
 ) {
 	const prepare = await resolveFoundationAccess(locals, 'PREPARE_LU');
 	const store = await resolveFoundationAccess(locals, 'STORE_LU_CANDIDATE');
@@ -119,6 +121,14 @@ export async function runFoundationConversationAssessment(
 		? await resumeLuStructuralReview(store, personId, input)
 		: undefined;
 	let structuralCheckpoint: SelfTopicCheckpoint | undefined;
+	const brokerBinding = {
+		runKey: requestKey,
+		promptVersion: options.saveBrokerTopics ? brokerTopicPromptVersion : brokerPromptVersion,
+		model: process.env.DATING_REVISION_MODEL
+	};
+	const completedRequests = broker
+		? new Map(await resumeBrokerRetry(store, personId, input, brokerBinding))
+		: undefined;
 	// A bounded repair shares the attempt's overall model deadline.
 	const assessmentDeadline = AbortSignal.timeout(assessmentTimeoutMs);
 	const configuredModel = privateAssessmentModel(assessmentDeadline, options.method === 'BROKER');
@@ -127,11 +137,18 @@ export async function runFoundationConversationAssessment(
 		return configuredModel(request);
 	};
 	const authorize = () => verifyLuAssessment(prepare, personId, input);
-	const assessment = broker ? assessBrokerConversation(input, model, authorize, signal, options.stageReview) : selfTopics
+	const assessment = broker
+		? assessBrokerConversation(input, model, authorize, signal, options.stageReview,
+			AbortSignal.timeout(optionalBrokerRepairTimeoutMs), completedRequests, options.saveBrokerTopics)
+		: selfTopics
 		? assessSelfTopics(input, model, authorize, signal, options.trace, options.stageReview,
 			store.dorian ? { checkpoint, save: (value) => { structuralCheckpoint = value; }, allowPartial: options.allowPartial } : undefined)
 		: assessConversation(input, model, authorize, signal, options.trace, options.stageReview);
-	const result = await assessment.catch(async (cause: unknown) => {
+	const result = await assessment.then((draft) => {
+		signal?.throwIfAborted();
+		if (assessmentDeadline.aborted) throw new AssessmentError('MODEL_TIMEOUT');
+		return draft;
+	}).catch(async (cause: unknown) => {
 		if (cause instanceof AssessmentError && options.stageReview?.length) {
 			// Persist under the current transcript and baseline. The failed receipt
 			// is separate from the retry key and cannot be proposed or approved.
@@ -139,13 +156,13 @@ export async function runFoundationConversationAssessment(
 				await storeLuFailedReview(store, personId, input, {
 					reference: options.failureReference, reason: cause.reason,
 					stageReview: options.stageReview, reviewFindings: cause.reviewFindings
-				}, structuralCheckpoint);
+				}, structuralCheckpoint, completedRequests?.size && ['MODEL_TIMEOUT', 'MODEL_FAILURE'].includes(cause.reason)
+					? { ...brokerBinding, responses: [...completedRequests] }
+					: undefined);
 			} else await verifyLuAssessment(prepare, personId, input);
 		}
 		throw cause;
 	});
-	signal?.throwIfAborted();
-	if (assessmentDeadline.aborted) throw new AssessmentError('MODEL_TIMEOUT');
 	return storeLuCandidate(
 		store,
 		personId,

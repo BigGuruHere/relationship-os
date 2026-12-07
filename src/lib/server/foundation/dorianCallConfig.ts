@@ -27,6 +27,8 @@ export function foundationDorianPhoneAgent() {
 
 export const dorianPhoneFirstEnabled = () => process.env.RELISH_DORIAN_PHONE_FIRST === 'YES';
 export const dorianAutomaticLuEnabled = () => process.env.RELISH_FOUNDATION_DORIAN_AUTO_LU === 'YES';
+// Restore the independent model review for automatic jobs when needed.
+export const dorianIndependentEvidenceReviewEnabled = () => process.env.RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW === 'YES';
 export const dorianUnverifiedPhoneGeneration = -1;
 
 export const dorianProcessingMessage = 'I’m still processing our last conversation. Please try again shortly.';
@@ -34,3 +36,9 @@ export const dorianProviderWindowMs = 2 * 60 * 60_000;
 
 // Imported jobs have no live provider session.
 export const dorianImportPrefix = 'import_';
+
+// Surface unresolved or partial analysis on the private operator review.
+export function dorianAnalysisIssueForReview(state: string, issue: string | null) {
+	if (['QUEUED', 'HELD', 'FAILED'].includes(state)) return issue;
+	return state === 'REVIEWED' && (issue === 'PARTIAL_REVIEW' || issue === 'REPAIR_INCOMPLETE') ? issue : null;
+}

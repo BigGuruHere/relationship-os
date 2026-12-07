@@ -36,6 +36,8 @@ LUR-3 connects the semantic assessment to these private sources. The model recei
 
 LUR-4 adds explicit transcript admission and review on the existing My People route. Review is bound to the owner, person, source and current evidence inventory. Wording edits keep the original evidence and record an independent audit. Eligible revision readers project exact excerpts after checking current custody and admission, and the DEV write opt-in does not change the storage path. See [LUR-4](foundation/LUR4_OWNER_REVIEW.md).
 
+For the automatic Dorian pilot, Foundation saves Broker's accepted paragraphs with the participant turns already selected by Broker. It resolves the original words, checks speaker and source permissions, and saves eligible topics through the same revision transaction. A separate model evidence review is available through the [deployment setting](foundation/LUR4_OWNER_REVIEW.md#saving-broker-paragraphs-directly).
+
 ## Stack and environments
 
 - Main app: SvelteKit, TypeScript, Node 22, Prisma 6, PostgreSQL/Neon with pgvector, OpenAI integrations; Railway DEV and PROD.

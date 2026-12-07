@@ -386,7 +386,9 @@ async function structure(
 			'Compare meaning units across ALL prior topics for semantic identity. If two units are equivalent or substantially overlap, declare them in semanticOverlapGroups even when they use different wording. Equivalent/overlapping units must converge on the same primary semantic home rather than becoming duplicate knowledge under different topics. The server derives completion independently; do not assume the audit is complete merely because you set a boolean.',
 			'Use MULTIPLE_INDEPENDENT_CONCEPTS only when the concepts have materially different semantic purposes or genuinely require different primary semantic homes. Use COHERENT_MULTI_DIMENSIONAL when a topic contains several distinguishable dimensions that share one durable semantic purpose and can remain together without hiding a different ownership boundary. If an audit identifies MULTIPLE_INDEPENDENT_CONCEPTS, the proposed structure must actually give those meanings at least two distinct primary semantic homes. COHERENT_MULTI_DIMENSIONAL does not by itself require a split.',
 			'Canonical-anchor assignment must follow purpose/context. The reason for each proposed topic must explicitly explain why its anchored meaning fits that topic by purpose, not merely by a shared noun or activity name.',
-			'Self-audit every mapped meaning unit for fidelity and primary-home fit. Any STRENGTHENED, WEAKENED, INFERRED, TEMPORAL_SHIFT, SURFACE_ONLY or AMBIGUOUS primary mapping makes the proposal unsafe for adoption; revise the proposal instead of accepting it.',
+			recoverStructure
+				? 'Self-audit every mapped meaning for fidelity and primary-home fit. Correct any changed meaning or timeline. If the meaning is preserved but its best home is uncertain, retain it in the best-fitting proposed topic and report the ambiguity in primaryHomeFit.'
+				: 'Self-audit every mapped meaning unit for fidelity and primary-home fit. Any STRENGTHENED, WEAKENED, INFERRED, TEMPORAL_SHIFT, SURFACE_ONLY or AMBIGUOUS primary mapping makes the proposal unsafe for adoption; revise the proposal instead of accepting it.',
 			'Do not infer consent, sharing permission, confirmation, or relationship status.',
 			'Return the complete proposed topic structure, not only topics you want to change.'
 		].join('\n'),
@@ -449,10 +451,15 @@ async function structure(
 
 	// Use the validator's derived coverage and placement, including when the repair is held.
 	const attempt = analysis === firstAnalysis ? 1 : 2;
+	if (analysis.placementWarnings.length) {
+		report('Topic placement warnings', analysis.placementWarnings.map(text => ({
+			title: 'Placement flagged for review', text
+		})), attempt);
+	}
 	if (partial) {
 		report('Topics held for structural review', partial.held.map(seed => ({
 			title: seed.topicName,
-			text: 'A primary assignment could not be resolved for this topic or related material.'
+			text: 'The meaning or its primary assignment could not be verified for this topic or related material.'
 		})), attempt, 'PARTIAL_REVIEW');
 		analysis = partial.analysis;
 	}

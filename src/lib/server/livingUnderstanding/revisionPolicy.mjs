@@ -588,13 +588,14 @@ function semanticOverlapScore(a, b) {
 // every prior topic must remain represented in at least one proposed topic so restructuring
 // cannot silently erase current understanding. One prior topic may map to several proposed
 // topics (split), and several prior topics may map to one proposed topic (merge/reclassification).
-export function validateTopicRestructureDraft(raw, priorSeeds) {
+export function validateTopicRestructureDraft(raw, priorSeeds, { advisoryPlacement = false } = {}) {
   if (!raw || typeof raw !== 'object') throw new Error('The model did not provide a topic restructuring proposal.');
   const previous = Array.isArray(priorSeeds) ? priorSeeds.slice(0, 24) : [];
   const byKey = new Map(previous.map(seed => [seed.targetKey, seed]));
   const coverage = new Map(previous.map(seed => [seed.targetKey, 0]));
   const proposedTopics = [];
   const errors = [];
+  const placementWarnings = [];
   const seenTargetKeys = new Set();
   const ownershipContract = ['8.12.13.9.1', '8.12.13.9.2', '8.12.13.9.2.1', '8.12.13.9.2.2', '8.12.15', '8.14.0'].includes(String(raw.validationContractVersion ?? ''));
   const identityContract = ['8.12.13.9.2', '8.12.13.9.2.1', '8.12.13.9.2.2', '8.12.15', '8.14.0'].includes(String(raw.validationContractVersion ?? ''));
@@ -747,8 +748,11 @@ export function validateTopicRestructureDraft(raw, priorSeeds) {
         meaningChecks.push(parsed);
         checksByRef.set(meaningUnitRef, parsed);
         if (fidelity !== 'SAME_MEANING') errors.push(`Semantic mutation ${fidelity} detected for ${meaningUnitRef} in ${realm} / ${topicName}.`);
+        // The automatic pilot treats placement as advisory only for faithful mappings.
+        // Fidelity and timing still protect the meaning of the saved text.
+        const placementFindings = advisoryPlacement && fidelity === 'SAME_MEANING' ? placementWarnings : errors;
         if (identityContract && primaryMeaningUnitRefs.includes(meaningUnitRef) && primaryHomeFit !== 'PURPOSE_CONTEXT_FIT') {
-          errors.push(`Primary-home assignment for ${meaningUnitRef} in ${realm} / ${topicName} is not grounded in purpose/context (${primaryHomeFit || 'missing'}).`);
+          placementFindings.push(`Primary-home assignment for ${meaningUnitRef} in ${realm} / ${topicName} is not grounded in purpose/context (${primaryHomeFit || 'missing'}).`);
         }
         if (closureContract && primaryMeaningUnitRefs.includes(meaningUnitRef) && primaryHomeFit === 'PURPOSE_CONTEXT_FIT') {
           const unit = meaningUnitByRef.get(meaningUnitRef);
@@ -756,7 +760,7 @@ export function validateTopicRestructureDraft(raw, priorSeeds) {
           const purposeSignals = /\b(goal|preference|readiness|history|priority|pattern|intention|tactic|plan|purpose|attribute|dynamic|recreation|social|work|family)\b/i;
           const homeRationale = `${realm} ${topicName} ${String(row.reason ?? '')}`;
           if (purposeSignals.test(purpose) && semanticOverlapScore(purpose, homeRationale) === 0) {
-            errors.push(`Primary-home purpose backstop found no semantic support for ${meaningUnitRef} in ${realm} / ${topicName}.`);
+            placementFindings.push(`Primary-home purpose backstop found no semantic support for ${meaningUnitRef} in ${realm} / ${topicName}.`);
           }
         }
       }
@@ -977,6 +981,7 @@ export function validateTopicRestructureDraft(raw, priorSeeds) {
     semanticIdentityComplete: identityContract && !errors.some(error => error.includes('Semantic overlap group') || error.includes('Likely duplicate meaning')),
     ownership,
     semanticOverlapGroups,
+    placementWarnings,
     errors,
     validForReview: proposedTopics.length > 0 && omittedTargetKeys.length === 0 && errors.length === 0
   };

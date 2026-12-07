@@ -1346,6 +1346,8 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
     const partial = await operator.load({locals:devOwner,url:rerunUrl,params:{id:importJobId},setHeaders() {}});
     assert.equal(partial.analysisIssue, 'PARTIAL_REVIEW');
     assert.deepEqual(partial.history[0].topics.map(topic => topic.title), ['Marketing collaborator']);
+    assert.ok(partial.appliedAnalysis.some(panel => panel.heading === 'Topic placement warnings' &&
+      panel.items.some(item => item.text.includes('Primary-home purpose backstop'))));
     assert.ok(partial.appliedAnalysis.some(panel => panel.heading === 'Topics held for structural review' &&
       panel.items.some(item => item.title === 'Hobbies / Clock restoration')));
     assert.ok(partial.appliedAnalysis.some(panel => panel.items.some(item =>

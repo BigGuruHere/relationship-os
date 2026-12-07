@@ -50,7 +50,9 @@ export function brokerProviderFixture(system, prompt, phase) {
 						unitId: 'M1',
 						sourceExcerpt: s.proposedUnderstanding,
 						temporalRole: 'CURRENT',
-						purposeContext: s.proposedUnderstanding
+						purposeContext: phase === 'dorian-import-linked' && s.topicName.startsWith('Work')
+							? 'A near-term preference about delegating a creative task.'
+							: s.proposedUnderstanding
 					}
 				]
 			})),
@@ -65,13 +67,13 @@ export function brokerProviderFixture(system, prompt, phase) {
 					sourceTargetKeys: [s.targetKey],
 					temporalScope: 'CURRENT',
 					meaningUnitRefs: [ref],
-					primaryMeaningUnitRefs: phase === 'dorian-import-linked' && realm !== 'Financing' ? [] : [ref],
+					primaryMeaningUnitRefs: phase === 'dorian-import-linked' && realm === 'Work' ? [] : [ref],
 					meaningChecks: [
 						{
 							meaningUnitRef: ref,
 							proposedMeaning: s.proposedUnderstanding,
-							fidelity: 'SAME_MEANING',
-							primaryHomeFit: topicName === 'Clock restoration' ? 'AMBIGUOUS' : 'PURPOSE_CONTEXT_FIT',
+							fidelity: topicName === 'Clock restoration' ? 'INFERRED' : 'SAME_MEANING',
+							primaryHomeFit: 'PURPOSE_CONTEXT_FIT',
 							explanation: s.proposedUnderstanding
 						}
 					],

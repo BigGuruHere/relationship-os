@@ -10,6 +10,8 @@ Accepted 2026-12-04. Keep Broker's discovery, writing and structural review in t
 
 Updated 2026-12-07. Use Broker's topic-level transcript references to save the accepted paragraph. The pilot's sentence-level link requirement withheld a correctly drafted funding pause, leaving the old plan current. Use the same private source and revision checks at the topic level. [Pilot workflow](foundation/LUR4_OWNER_REVIEW.md#saving-broker-paragraphs-directly)
 
+Placement priority accepted 2026-12-07. Preserve relevant, source-backed meaning before optimising where it appears. A faithful detail may serve more than one topic. Placement-only uncertainty goes to private review and does not block the automatic save. Changes to attribution, meaning or timing still require the existing safeguards.
+
 ## D-029 Ordinary onboarding and an incremental production launch
 
 Accepted 2026-11-08. Establish the actual production app for ordinary new users with a small, complete feature set, then add features in stages. Develop and verify in DEV before promoting the same code. Product onboarding must not depend on generated test accounts, invitation cohorts, signup-email allowlists or a separate sandbox for selected users. Automated fixtures and isolated development databases remain engineering tools, not the onboarding mechanism.

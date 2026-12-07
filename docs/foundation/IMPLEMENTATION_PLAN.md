@@ -306,3 +306,7 @@ On `fix/dorian-broker-pilot-source-links`, the existing automatic-LU opt-in uses
 ### Save independent topics after an ambiguous structural assignment
 
 On `fix/dorian-structural-partial-save`, a unique, already checked primary assignment is completed in code and revalidated. For remaining ownership-only failures, dependent proposals are held together and the retained set must pass the structural and transcript-link checks. The private review flags the held topics. Identical source-backed meanings with an explicit structural mapping share one statement with primary and contextual topic links. Tests cover clear and competing homes and a partial save through the real database worker. Hosted verification is pending. No migration or setting change. Revert the change to restore the previous validation behavior.
+
+### Store the Broker paragraph with its existing topic source
+
+On `fix/dorian-broker-topic-save`, the default automatic path takes the authorised participant turns from Broker's accepted topic and stores the complete paragraph in the existing Foundation revision format. Earlier topic sources remain provenance dependencies when the paragraph is revised. Prior revisions retain their own prose, and current recall uses the new paragraph. Verification covers the funding correction, retained source links, creation and follow-up through the existing worker, and the independent review setting. Hosted verification is pending. No migration or configuration change. Revert the code to restore the prior pilot behavior.

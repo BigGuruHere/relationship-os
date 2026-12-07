@@ -8,6 +8,8 @@ These entries preserve **why**, not every implementation detail. If a decision i
 
 Accepted 2026-12-04. Keep Broker's discovery, writing and structural review in the automatic path. Validate transcript references in Foundation and save independently eligible topics before reopening calls. The extra model pass caught a material omission in a private replay, but its repair and recheck timed out and no memory saved from that attempt. The independent check remains available for comparison and rollback. Source links show what the model relied on. They do not independently establish that every interpretation is correct. [Workflow and rollback](foundation/LUR4_OWNER_REVIEW.md#broker-source-links-for-the-dorian-pilot)
 
+Updated 2026-12-07. Use Broker's topic-level transcript references to save the accepted paragraph. The pilot's sentence-level link requirement withheld a correctly drafted funding pause, leaving the old plan current. Use the same private source and revision checks at the topic level. [Pilot workflow](foundation/LUR4_OWNER_REVIEW.md#saving-broker-paragraphs-directly)
+
 ## D-029 Ordinary onboarding and an incremental production launch
 
 Accepted 2026-11-08. Establish the actual production app for ordinary new users with a small, complete feature set, then add features in stages. Develop and verify in DEV before promoting the same code. Product onboarding must not depend on generated test accounts, invitation cohorts, signup-email allowlists or a separate sandbox for selected users. Automated fixtures and isolated development databases remain engineering tools, not the onboarding mechanism.

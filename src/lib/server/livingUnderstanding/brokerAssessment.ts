@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { brokerInitial } from './brokerInitial';
 import { brokerUpdate } from './brokerUpdate';
-import { brokerContextualLinks, verifyBrokerSourceLinks } from './brokerSourceLinks';
-import { brokerLinkedPromptVersion, type BrokerModelResponse, type Generate, type ReportSection } from './brokerTypes';
+import { attachBrokerTopicSources } from './brokerSourceLinks';
+import { brokerTopicPromptVersion, type BrokerModelResponse, type Generate, type ReportSection } from './brokerTypes';
 import {
 	AssessmentError,
 	composeCandidate,
@@ -35,10 +35,11 @@ export async function assessBrokerConversation(
 	panels: AssessmentStagePanel[] = [],
 	optionalRepairDeadline?: AbortSignal,
 	completedRequests?: Map<string, BrokerModelResponse>,
-	linkSources = false
+	saveBrokerTopics = false
 ) {
 	const allowPartialWrites = Boolean(completedRequests?.size);
-	const view = modelInput(input);
+	// Topic saves use the current Broker paragraphs. Prior statements remain linked for custody.
+	const view = modelInput(input, !saveBrokerTopics);
 	const sourceTurns = groundingTurns(input, view);
 	const self = view.destinations.find((d) => d.role === 'SELF');
 	if (!self || view.prior.some((t) => t.destination !== self.ref))
@@ -51,7 +52,7 @@ export async function assessBrokerConversation(
 	}));
 	const packet = { turns, targetTurns: turns.filter((t) => t.target), targetSpeaker: 'OWNER' };
 	const provenance: AssessmentProvenance = {
-		promptVersion: linkSources ? brokerLinkedPromptVersion : brokerPromptVersion,
+		promptVersion: saveBrokerTopics ? brokerTopicPromptVersion : brokerPromptVersion,
 		pipelineVersion: 'LUR-3',
 		invocations: [],
 		repairs: [],
@@ -152,14 +153,13 @@ export async function assessBrokerConversation(
 							topicName: t.title,
 							understanding: t.prose,
 							temporalScope: t.timeScope,
-							...(linkSources ? { meanings: t.meanings.map(({ ref, text }) => ({ ref, text })) } : {})
 						}))
 					},
 					generate,
 					report,
-					linkSources
+					saveBrokerTopics
 				)
-			: await brokerInitial(packet, input.packet.source.id, generate, report, allowPartialWrites, linkSources);
+			: await brokerInitial(packet, input.packet.source.id, generate, report, allowPartialWrites, saveBrokerTopics);
 		recordStagePanel(
 			panels,
 			'compose',
@@ -371,8 +371,8 @@ export async function assessBrokerConversation(
 					finding.kind === 'MATERIAL_OMISSION' && finding.topicIndex !== null && changed[finding.topicIndex])
 			};
 		}
-		if (linkSources) {
-			const result = verifyBrokerSourceLinks(changed, input, view, report);
+		if (saveBrokerTopics) {
+			const result = attachBrokerTopicSources(changed, input, view, report);
 			changed = result.topics;
 			if (!changed.length && panels.some(panel => panel.reason === 'PARTIAL_REVIEW'))
 				throw new AssessmentError('BROKER_NO_LINKED_TOPICS');
@@ -602,24 +602,29 @@ export async function assessBrokerConversation(
 		) {
 			if (evidence.retirements.some((r) => changed[r.topicIndex]?.effect !== 'SUPERSEDED'))
 				throw new AssessmentError('UNSUPPORTED_RETIREMENT');
-			const contextualLinks = brokerContextualLinks(changed, evidence.meanings);
-			const meanings = evidence.meanings.flatMap(({ topicIndex, ...m }, i) => {
+			const meanings = evidence.meanings.map(({ topicIndex, ...m }, i) => {
 				const topic = changed[topicIndex];
 				if (!topic || m.evidence.some((e) => e.role !== 'CONTEXT' && !topic.turns.includes(e.turnId)))
 					throw new AssessmentError('OUT_OF_TOPIC_EVIDENCE');
-				if (contextualLinks.has(i)) return [];
-				return [{
+				return {
 					...m,
 					id: 'M' + (i + 1),
 					destination,
 					area: topic.area,
 					topic: topic.title
-				}];
+				};
 			});
 			const cited = new Set(
 				meanings.flatMap((m) => m.evidence.filter((e) => e.role === 'SUPPORTS').map((e) => e.turnId))
 			);
-			const evidencePacket = decomposition.safeParse({
+			// The persistence contract already supports full paragraphs and whole-turn links.
+			const packetSchema = saveBrokerTopics ? decomposition.extend({
+				meanings: z.array(decomposition.shape.meanings.element.extend({
+					text: z.string().min(1).max(6500),
+					evidence: decomposition.shape.meanings.element.shape.evidence.max(128)
+				})).max(384)
+			}) : decomposition;
+			const evidencePacket = packetSchema.safeParse({
 				meanings,
 				unresolvedMentions: evidence.unresolvedMentions,
 				exclusions: packet.targetTurns
@@ -637,7 +642,7 @@ export async function assessBrokerConversation(
 				model: response?.model ?? null,
 				promptVersion: provenance.promptVersion,
 				pipelineVersion: 'LUR-3'
-			});
+			}, !saveBrokerTopics);
 			if (grounded.repairedCitations.length) throw new AssessmentError('INEXACT_BROKER_EVIDENCE');
 			const topics: z.infer<typeof composition>['topics'] = changed.map((t, index) => ({
 				destination,
@@ -647,12 +652,8 @@ export async function assessBrokerConversation(
 				title: t.title,
 				prose: t.prose,
 				timeScope: t.timeScope,
-				primary: evidence.meanings.flatMap((meaning, i) =>
-					meaning.topicIndex === index && !contextualLinks.has(i) ? ['M' + (i + 1)] : []),
-				contextual: [...new Set(evidence.meanings.flatMap((meaning, i) => {
-					const home = contextualLinks.get(i);
-					return meaning.topicIndex === index && home !== undefined ? ['M' + (home + 1)] : [];
-				}))],
+				primary: meanings.filter((_, i) => evidence.meanings[i].topicIndex === index).map(m => m.id),
+				contextual: [],
 				retire: evidence.retirements
 					.filter((r) => r.topicIndex === index)
 					.map(({ meaning, reason }) => ({ meaning, reason }))
@@ -672,8 +673,8 @@ export async function assessBrokerConversation(
 				});
 			const candidate = composeCandidate(input, view, grounded, data, { topics }, false);
 			recordStagePanel(panels, 'audit', 1, [
-				{ title: 'Broker review', text: linkSources
-					? 'Validated topic structure and transcript references.'
+				{ title: 'Broker review', text: saveBrokerTopics
+					? 'Validated Broker paragraphs and their topic-level transcript references.'
 					: 'Validated topic structure and source evidence.' }
 			]);
 			return { candidate, provenance, unresolvedMentions: grounded.mentions };

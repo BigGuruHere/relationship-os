@@ -5,11 +5,9 @@ export function brokerProviderFixture(system, prompt, phase) {
 		return { topics: optionalTimeout ? [{ topicIndex: 0, prose: 'The caller wants to find a marketing collaborator.' }] : [] };
 	const goal = 'The caller is looking for a marketing collaborator.';
 	const correction = 'The caller is now looking for a documentary editor.';
-	const sourceMeaning = (text, turnIds) => ({ text, turnIds, basis: 'DIRECT_ACCOUNT' });
 	const topics =
 		phase === 'dorian-import-linked'
 			? [['Work', 'Marketing collaborator', 'T002', goal],
-				['Financing', 'Equity decision', 'T002', 'The caller will offer equity.'],
 				['Hobbies', 'Clock restoration', 'T002', 'The caller likes restoring antique clocks.']]
 			: phase === 'dorian-import' || optionalTimeout
 			? [['Work', 'Marketing collaborator', 'T002', goal]]
@@ -78,8 +76,6 @@ export function brokerProviderFixture(system, prompt, phase) {
 						}
 					],
 					proposedUnderstanding: s.proposedUnderstanding,
-					...(s.relevantTurnIds ? { sourceMeanings: [sourceMeaning(s.proposedUnderstanding,
-						topicName === 'Equity decision' ? ['T999'] : s.relevantTurnIds)] } : {}),
 					reason: s.proposedUnderstanding
 				};
 			})
@@ -112,8 +108,6 @@ export function brokerProviderFixture(system, prompt, phase) {
 	if (system.startsWith('Create ONE proposed'))
 		return { revisedUnderstanding: 'Prefers mornings for regular catch-ups.' };
 	if (prompt.includes('EDITABLE REFS:')) {
-		const links = prompt.split('\n\nEDITABLE SOURCE LINKS:\n')[1];
-		const priorMeaning = links ? JSON.parse(links).find(row => row.ref === 'P1').priorMeanings[0].ref : 'P1M1';
 		return {
 			topicResults: [
 				{
@@ -121,15 +115,12 @@ export function brokerProviderFixture(system, prompt, phase) {
 					status: 'PASS',
 					reason: 'New collaborator preference.',
 					finalUnderstanding: correction,
-					sourceMeanings: [sourceMeaning(correction, ['T3'])],
-					retirements: [{ meaning: priorMeaning, reason: 'Explicit correction.' }]
 				},
 				{
 					ref: 'NEW:0',
 					status: 'PASS',
 					reason: 'Distinct timing preference.',
 					finalUnderstanding: 'Prefers mornings for regular catch-ups.',
-					sourceMeanings: [sourceMeaning('Prefers mornings for regular catch-ups.', ['T2'])]
 				}
 			]
 		};

@@ -1210,7 +1210,9 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.equal(correctedTopic.previousTopicRevision, 1);
 		correctionReview.url.searchParams.set('evidence', correctedTopic.versionId);
 		const correctedWithEvidence = await operator.load(correctionReview);
-		assert.deepEqual(correctedWithEvidence.history[0].topics[0].evidence.map(item => item.quote), [correctionQuote]);
+		// The corrected paragraph is current, and the earlier source remains inspectable as provenance.
+		assert.deepEqual(correctedWithEvidence.history[0].topics[0].evidence.map(item => item.quote),
+			[collaboratorQuote, correctionQuote]);
 		const revisionsBeforeQuiet = await count('FoundationLuRevision');
 		phase = 'dorian-quiet';
 		await makeCallDue(appRecall.conversationId);
@@ -1346,8 +1348,8 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
     assert.deepEqual(partial.history[0].topics.map(topic => topic.title), ['Marketing collaborator']);
     assert.ok(partial.appliedAnalysis.some(panel => panel.heading === 'Topics held for structural review' &&
       panel.items.some(item => item.title === 'Hobbies / Clock restoration')));
-    assert.ok(partial.appliedAnalysis.some(panel => panel.heading === 'Topic held for source review' &&
-      panel.items.some(item => item.title === 'Equity decision' && item.text === 'INVALID_SOURCE_LINK')));
+    assert.ok(partial.appliedAnalysis.some(panel => panel.items.some(item =>
+      item.text === 'Validated Broker paragraphs and their topic-level transcript references.')));
     rerunUrl.searchParams.set('evidence', partial.history[0].topics[0].versionId);
     const linked = await operator.load({locals:devOwner,url:rerunUrl,params:{id:importJobId},setHeaders() {}});
     assert.deepEqual(linked.history[0].topics[0].evidence.map(item => item.quote), [collaboratorQuote]);

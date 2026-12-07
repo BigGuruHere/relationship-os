@@ -188,3 +188,9 @@ Set `RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW=YES` to restore the independent mo
 A detail can be useful in several topics. When one existing mapping is the clear primary home, Relish can complete the assignment and revalidate it without another model call. Where several homes compete, proposals tied by their source topics or declared overlap stay together for private review. Independent topics must pass structural validation together before their source links are checked and the revision saves. Whole-draft structural failures continue through the existing repair and hold path.
 
 When two retained topics contain the exact same checked statement with the same participant turn references, a validated primary assignment and contextual mapping let them share one Foundation statement. Each topic still has its own prose. The conversation loop resumes after the revision and queue outcome commit.
+
+### Saving Broker paragraphs directly
+
+The pilot now links each accepted paragraph to the participant turns Broker already selected for that topic. This replaces the sentence-level links in the automatic path while retaining Broker's structural validation and recovery. Foundation resolves the actual turns and verifies custody, consent, source version, speaker and baseline before the existing revision transaction. A paragraph can draw on earlier authorised topic sources, which remain eligibility dependencies after a revision. Current recall uses the revised prose. Previous revisions remain inspectable.
+
+The existing independent model review remains available via `RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW=YES`. New saves use topic-level evidence by default. Existing revisions require no conversion.

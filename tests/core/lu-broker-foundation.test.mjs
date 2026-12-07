@@ -126,8 +126,7 @@ for (const ambiguous of [false, true]) {
 				...topic, targetKey: target, realm, topicName: title, reason: prose,
 				sourceTargetKeys: [target], proposedUnderstanding: prose, meaningUnitRefs: [ref],
 				primaryMeaningUnitRefs: i === 0 ? [] : [ref],
-				meaningChecks: [{ ...topic.meaningChecks[0], meaningUnitRef: ref, proposedMeaning: prose }],
-				sourceMeanings: [{ text: prose, basis: 'DIRECT_ACCOUNT', turnIds: ['T' + (i + 1)] }]
+				meaningChecks: [{ ...topic.meaningChecks[0], meaningUnitRef: ref, proposedMeaning: prose }]
 			});
 		}
 		const [work, community] = structural.proposedTopics;
@@ -136,7 +135,6 @@ for (const ambiguous of [false, true]) {
 		community.meaningChecks.push({ ...work.meaningChecks[0], primaryHomeFit: ambiguous ? 'PURPOSE_CONTEXT_FIT' : 'AMBIGUOUS' });
 		community.proposedUnderstanding += ' ' + shared;
 		community.sourceTargetKeys.push(key);
-		community.sourceMeanings.push(...work.sourceMeanings);
 		const responses = model([
 			{ ...discovery, areas: areas.map(([realm, title], i) => ({
 				...discovery.areas[0], suggestedRealm: realm, suggestedTopic: title, relevantTurnIds: ['T' + (i + 1)]
@@ -156,10 +154,44 @@ for (const ambiguous of [false, true]) {
 			assert.equal(result.candidate.meanings.filter(row => row.text === shared).length, 1);
 			const topics = result.candidate.streams[0].topics;
 			assert.ok(topics.find(topic => topic.title === 'Creative work').meaningIds.includes(meaning.id));
-			assert.deepEqual(topics.find(topic => topic.title === 'Event planning').contextualMeaningIds, [meaning.id]);
+			const event = topics.find(topic => topic.title === 'Event planning');
+			assert.match(event.prose, /values creative collaboration/);
+			assert.deepEqual(result.candidate.meanings.find(row => row.id === event.meaningIds[0]).evidence
+				.map(item => item.turnId).sort(), ['T1', 'T2']);
 		}
 	});
 }
+
+test('pilot saves Broker’s funding correction from the topic reference alone', async () => {
+	const turn = 'I’ll hold off on investor outreach until the three private trials are done.';
+	const source = input(turn);
+	source.packet.baselines[0].revisionId = 'revision-one';
+	source.packet.baselines[0].topics = [
+		{ topicId: 'funding', versionId: 'funding-v1', meaningVersionIds: ['funding-meaning-v1'] }
+	];
+	source.prior = [{
+		subjectId: 'self', perspectiveId: 'view-self', topicId: 'funding', versionId: 'funding-v1',
+		area: 'Work', title: 'Startup funding', timeScope: 'CURRENT', sourceAt: null,
+		prose: 'The participant wants to start investor outreach.',
+		meanings: [{ versionId: 'funding-meaning-v1', text: 'The participant wants to start investor outreach.' }]
+	}];
+	const revised = 'The participant will hold off on investor outreach until the three private trials finish.';
+	const provider = model([
+		{ topicEffects: [{ topicIdentityId: 'P1', effect: 'QUALIFIED', relevantTurnIds: ['T1'] }], newTopics: [] },
+		{ revisedUnderstanding: revised },
+		{ topicResults: [{ ref: 'P1', status: 'PASS', finalUnderstanding: revised }] }
+	]);
+	const result = await assessBrokerConversation(source, (request) => {
+		assert.doesNotMatch(JSON.stringify(request.outputSchema), /sourceMeanings/);
+		return provider(request);
+	}, allow, undefined, [], undefined, undefined, true);
+	const [topic] = result.candidate.streams[0].topics;
+	assert.equal(topic.topicId, 'funding');
+	assert.equal(topic.previousVersionId, 'funding-v1');
+	assert.equal(topic.prose, revised);
+	assert.deepEqual(topic.retainedMeaningVersionIds, ['funding-meaning-v1']);
+	assert.deepEqual(result.candidate.meanings.map(row => row.evidence[0].quote), [turn]);
+});
 
 test('three calls create, expand and add distinct topics while preserving earlier evidence', async () => {
 	const initial = input('I enjoy creative work with other people.');

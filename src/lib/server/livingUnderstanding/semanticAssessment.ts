@@ -234,7 +234,7 @@ const common = [
 	'Unknown names stay unresolved. Do not assume someone mentioned is the selected person or infer reciprocal views or disclosure permission.'
 ].join('\n');
 
-export function modelInput(input: AssessmentInput) {
+export function modelInput(input: AssessmentInput, includePriorMeaningText = true) {
 	const { packet } = input;
 	const speakers = new Map(packet.speakers.map((s) => [s.id, s.role]));
 	const turns = packet.turns.map((t) => ({
@@ -269,14 +269,14 @@ export function modelInput(input: AssessmentInput) {
 			prose,
 			timeScope,
 			sourceAt,
-			meanings: meanings.map(({ ref, text, observedAt, kind, basis, uncertainty }) => ({
+			meanings: includePriorMeaningText ? meanings.map(({ ref, text, observedAt, kind, basis, uncertainty }) => ({
 				ref,
 				text,
 				observedAt,
 				kind,
 				basis,
 				uncertainty
-			}))
+			})) : []
 		})
 	);
 	const source = {
@@ -309,7 +309,8 @@ export function groundMeaningEvidence(
 	sourceVersionId: string,
 	view: ReturnType<typeof modelInput>,
 	turns: ReturnType<typeof groundingTurns>,
-	citations: z.infer<typeof cite>[]
+	citations: z.infer<typeof cite>[],
+	requireSubstantiveSupport = true
 ) {
 	const repairedCitations: Pick<Meaning['evidence'][number], 'turnId' | 'role'>[] = [];
 	const evidence: Meaning['evidence'] = [];
@@ -338,25 +339,27 @@ export function groundMeaningEvidence(
 		if (citation.offset !== undefined) citation.offset = index;
 		if (citation.role !== 'CONTEXT') check(t.role === 'OWNER', 'NON_OWNER_EVIDENCE');
 		if (citation.role === 'SUPPORTS') {
-			check(
-				!acknowledgement.test(quote.trim()) && !nonCommitment.test(t.text.trim()),
-				'AMBIGUOUS_ASSENT'
-			);
-			if (binaryAnswer.test(quote.trim())) {
-				// A bare yes/no can only be considered with its immediately preceding question.
-				// The independent audit still decides whether the response is clear assent.
-				const preceding = view.turns[t.index - 1];
+			if (requireSubstantiveSupport) {
 				check(
-					t.text.trim() === quote.trim() &&
-						preceding?.role === 'AGENT' &&
-						preceding.text.trim().endsWith('?') &&
-						citations.some(
-							(e) =>
-								e.role === 'CONTEXT' && e.turnId === preceding.id &&
-								(e.quote === null || e.quote === preceding.text)
-						),
+					!acknowledgement.test(quote.trim()) && !nonCommitment.test(t.text.trim()),
 					'AMBIGUOUS_ASSENT'
 				);
+				if (binaryAnswer.test(quote.trim())) {
+					// A bare yes/no can only be considered with its immediately preceding question.
+					// The independent audit still decides whether the response is clear assent.
+					const preceding = view.turns[t.index - 1];
+					check(
+						t.text.trim() === quote.trim() &&
+							preceding?.role === 'AGENT' &&
+							preceding.text.trim().endsWith('?') &&
+							citations.some(
+								(e) =>
+									e.role === 'CONTEXT' && e.turnId === preceding.id &&
+									(e.quote === null || e.quote === preceding.text)
+							),
+						'AMBIGUOUS_ASSENT'
+					);
+				}
 			}
 			check(!speakerId || speakerId === t.speakerId, 'NON_OWNER_EVIDENCE');
 			speakerId = t.speakerId;
@@ -378,7 +381,8 @@ export function grounding(
 	input: AssessmentInput,
 	view: ReturnType<typeof modelInput>,
 	data: z.infer<typeof decomposition>,
-	provenance: Meaning['generation']
+	provenance: Meaning['generation'],
+	requireSubstantiveSupport = true
 ) {
 	const { packet } = input;
 	const turns = groundingTurns(input, view);
@@ -392,7 +396,7 @@ export function grounding(
 		check(target && !ids.has(unit.id), 'MEANING_DESTINATION');
 		ids.add(unit.id);
 		const { evidence, speakerId, repairedCitations: repaired } = groundMeaningEvidence(
-			packet.source.versionId, view, turns, unit.evidence
+			packet.source.versionId, view, turns, unit.evidence, requireSubstantiveSupport
 		);
 		for (const citation of evidence)
 			if (citation.role === 'SUPPORTS') covered.add(citation.turnId);

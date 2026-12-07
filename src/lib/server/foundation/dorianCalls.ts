@@ -197,7 +197,7 @@ export async function processDorianFoundationCall(fetchConversation = fetchEleve
 		const automatic = dorianAutomaticLuEnabled();
 		const result = await runFoundationConversationAssessment(prepare, store, call.subjectId, sourceId,
 			call.runKey, { method: automatic ? 'BROKER' : 'SELF_TOPICS', stageReview, failureReference: randomUUID(), allowPartial: automatic,
-				linkBrokerSources: automatic && !dorianIndependentEvidenceReviewEnabled(),
+				saveBrokerTopics: automatic && !dorianIndependentEvidenceReviewEnabled(),
 				onStage: (stage, repair) => progress(repair ? 'Repairing draft' : {
 					decompose: 'Discovering topics',
 					compose: 'Writing topic updates',

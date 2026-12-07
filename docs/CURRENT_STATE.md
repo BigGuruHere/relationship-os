@@ -447,3 +447,7 @@ On `fix/dorian-broker-pilot-source-links`, automatic Dorian analysis saves eligi
 ### Dorian partial structural review
 
 The `fix/dorian-structural-partial-save` branch completes missing primary assignments when the pilot draft names exactly one eligible home. When the remaining findings are confined to ambiguous ownership, the worker validates and saves independent topics and flags the held topics privately. Two topics with the same checked statement and source can share one saved statement through a contextual link. Hosted verification is pending. No migration or setting change.
+
+### Dorian saves Broker's accepted paragraphs
+
+On `fix/dorian-broker-topic-save`, the automatic pilot saves Broker's finished paragraphs using the participant turns already selected during discovery or follow-up analysis. The structural prompt no longer requests sentence-level source links or separate classifications for saving. The independent review remains available through the existing setting. Private source eligibility, revision history and the return-call wait continue to apply. The funding-pause regression is covered locally. Hosted verification is pending. No migration or setting change.

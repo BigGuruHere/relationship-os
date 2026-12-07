@@ -97,6 +97,70 @@ const discovery = {
 	operationalKnowledge: []
 };
 const writing = { revisedUnderstanding: first, existingKnowledge: [], newKnowledge: [] };
+
+for (const ambiguous of [false, true]) {
+	test('pilot ' + (ambiguous ? 'holds a shared detail with competing homes' : 'completes a clear home for a shared detail'), async () => {
+		const shared = 'The participant values creative collaboration in planning community events.';
+		const other = 'The participant enjoys tinkering with old clocks.';
+		const areas = [
+			['Work', 'Creative work', shared],
+			['Community', 'Event planning', other],
+			['Home', 'Restoring clocks', 'The participant would like a quiet workshop at home.']
+		];
+		const sourceText = areas.map(([, , prose]) => prose).join('\n');
+		const source = input(sourceText);
+		let start = 0;
+		source.packet.turns = areas.map(([, , prose], i) => {
+			const turn = { id: 'T' + (i + 1), speakerId: 'owner', start, end: start + prose.length };
+			start = turn.end + 1;
+			return turn;
+		});
+		const structural = { ...review(), topicAudits: [], proposedTopics: [] };
+		for (const [i, [realm, title, prose]] of areas.entries()) {
+			const target = 'suggested:' + realm.toLowerCase() + '::' + title.toLowerCase();
+			const ref = target + '#M1';
+			const { topicAudits: [audit], proposedTopics: [topic] } = review();
+			structural.topicAudits.push({ ...audit, targetKey: target,
+				meaningUnits: [{ ...audit.meaningUnits[0], sourceExcerpt: prose, purposeContext: prose }] });
+			structural.proposedTopics.push({
+				...topic, targetKey: target, realm, topicName: title, reason: prose,
+				sourceTargetKeys: [target], proposedUnderstanding: prose, meaningUnitRefs: [ref],
+				primaryMeaningUnitRefs: i === 0 ? [] : [ref],
+				meaningChecks: [{ ...topic.meaningChecks[0], meaningUnitRef: ref, proposedMeaning: prose }],
+				sourceMeanings: [{ text: prose, basis: 'DIRECT_ACCOUNT', turnIds: ['T' + (i + 1)] }]
+			});
+		}
+		const [work, community] = structural.proposedTopics;
+		// Work can be the primary home while the same detail also informs Community.
+		community.meaningUnitRefs.push(key + '#M1');
+		community.meaningChecks.push({ ...work.meaningChecks[0], primaryHomeFit: ambiguous ? 'PURPOSE_CONTEXT_FIT' : 'AMBIGUOUS' });
+		community.proposedUnderstanding += ' ' + shared;
+		community.sourceTargetKeys.push(key);
+		community.sourceMeanings.push(...work.sourceMeanings);
+		const responses = model([
+			{ ...discovery, areas: areas.map(([realm, title], i) => ({
+				...discovery.areas[0], suggestedRealm: realm, suggestedTopic: title, relevantTurnIds: ['T' + (i + 1)]
+			})) },
+			...areas.map(([, , revisedUnderstanding]) => ({ ...writing, revisedUnderstanding })),
+			structural
+		]);
+		const result = await assessBrokerConversation(source, responses, allow, undefined, [], undefined, undefined, true);
+		const saved = result.candidate.streams[0].topics.map(topic => topic.title).sort();
+		assert.deepEqual(saved, ambiguous ? ['Restoring clocks'] : ['Creative work', 'Event planning', 'Restoring clocks']);
+		assert.equal(result.provenance.invocations.length, 5);
+		const held = result.provenance.stageReview.find(panel => panel.heading === 'Topics held for structural review');
+		assert.equal(Boolean(held), ambiguous);
+		if (ambiguous) assert.equal(held.items.length, 2);
+		else {
+			const [meaning] = result.candidate.meanings.filter(row => row.text === shared);
+			assert.equal(result.candidate.meanings.filter(row => row.text === shared).length, 1);
+			const topics = result.candidate.streams[0].topics;
+			assert.ok(topics.find(topic => topic.title === 'Creative work').meaningIds.includes(meaning.id));
+			assert.deepEqual(topics.find(topic => topic.title === 'Event planning').contextualMeaningIds, [meaning.id]);
+		}
+	});
+}
+
 test('three calls create, expand and add distinct topics while preserving earlier evidence', async () => {
 	const initial = input('I enjoy creative work with other people.');
 	const panels = [];

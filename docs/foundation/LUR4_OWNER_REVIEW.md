@@ -182,3 +182,9 @@ With `RELISH_FOUNDATION_DORIAN_AUTO_LU=YES`, automatic jobs use Broker discovery
 A topic with invalid references is held for private review while eligible topics can commit. If every proposed topic is held, the operator sees the reason and recall continues to use the existing revision, if one exists. The next-call gate still waits for processing to finish. The structural model proposes the interpretation and source link together, so an authentic link alone does not establish that the interpretation is accurate.
 
 Set `RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW=YES` to restore the independent model evidence review for automatic jobs. The existing review, prompts and repair behavior are preserved. This is an environment setting, with no schema or data conversion. Hosted acceptance remains to measure a real-model replay on Dev, inspect saved prose and source links, and verify both next-call contexts before promotion.
+
+### Overlap and partial structural saves
+
+A detail can be useful in several topics. When one existing mapping is the clear primary home, Relish can complete the assignment and revalidate it without another model call. Where several homes compete, proposals tied by their source topics or declared overlap stay together for private review. Independent topics must pass structural validation together before their source links are checked and the revision saves. Whole-draft structural failures continue through the existing repair and hold path.
+
+When two retained topics contain the exact same checked statement with the same participant turn references, a validated primary assignment and contextual mapping let them share one Foundation statement. Each topic still has its own prose. The conversation loop resumes after the revision and queue outcome commit.

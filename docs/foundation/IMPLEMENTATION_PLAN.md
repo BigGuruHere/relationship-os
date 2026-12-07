@@ -302,3 +302,7 @@ On `fix/dorian-call-continuity`, a failed evidence field with an identifiable to
 ### Pilot automatic save from Broker source links
 
 On `fix/dorian-broker-pilot-source-links`, the existing automatic-LU opt-in uses Broker's structural review to return source links and Foundation's existing guards to save. The synthetic database replay checks that invalid links hold the affected topic, exact transcript text is inspectable, a dated correction retires the previous meaning, and phone and app launch receive the current revision. It also runs the independent evidence path through its existing retry and repair tests. No migration or live configuration change. [Rollback and hosted acceptance](LUR4_OWNER_REVIEW.md#broker-source-links-for-the-dorian-pilot)
+
+### Save independent topics after an ambiguous structural assignment
+
+On `fix/dorian-structural-partial-save`, a unique, already checked primary assignment is completed in code and revalidated. For remaining ownership-only failures, dependent proposals are held together and the retained set must pass the structural and transcript-link checks. The private review flags the held topics. Identical source-backed meanings with an explicit structural mapping share one statement with primary and contextual topic links. Tests cover clear and competing homes and a partial save through the real database worker. Hosted verification is pending. No migration or setting change. Revert the change to restore the previous validation behavior.

@@ -9,7 +9,8 @@ export function brokerProviderFixture(system, prompt, phase) {
 	const topics =
 		phase === 'dorian-import-linked'
 			? [['Work', 'Marketing collaborator', 'T002', goal],
-				['Financing', 'Equity decision', 'T002', 'The caller will offer equity.']]
+				['Financing', 'Equity decision', 'T002', 'The caller will offer equity.'],
+				['Hobbies', 'Clock restoration', 'T002', 'The caller likes restoring antique clocks.']]
 			: phase === 'dorian-import' || optionalTimeout
 			? [['Work', 'Marketing collaborator', 'T002', goal]]
 			: [
@@ -66,13 +67,13 @@ export function brokerProviderFixture(system, prompt, phase) {
 					sourceTargetKeys: [s.targetKey],
 					temporalScope: 'CURRENT',
 					meaningUnitRefs: [ref],
-					primaryMeaningUnitRefs: [ref],
+					primaryMeaningUnitRefs: phase === 'dorian-import-linked' && realm !== 'Financing' ? [] : [ref],
 					meaningChecks: [
 						{
 							meaningUnitRef: ref,
 							proposedMeaning: s.proposedUnderstanding,
 							fidelity: 'SAME_MEANING',
-							primaryHomeFit: 'PURPOSE_CONTEXT_FIT',
+							primaryHomeFit: topicName === 'Clock restoration' ? 'AMBIGUOUS' : 'PURPOSE_CONTEXT_FIT',
 							explanation: s.proposedUnderstanding
 						}
 					],

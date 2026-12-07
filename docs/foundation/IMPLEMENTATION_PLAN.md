@@ -310,3 +310,7 @@ On `fix/dorian-structural-partial-save`, a unique, already checked primary assig
 ### Store the Broker paragraph with its existing topic source
 
 On `fix/dorian-broker-topic-save`, the default automatic path takes the authorised participant turns from Broker's accepted topic and stores the complete paragraph in the existing Foundation revision format. Earlier topic sources remain provenance dependencies when the paragraph is revised. Prior revisions retain their own prose, and current recall uses the new paragraph. Verification covers the funding correction, retained source links, creation and follow-up through the existing worker, and the independent review setting. Hosted verification is pending. No migration or configuration change. Revert the code to restore the prior pilot behavior.
+
+### Preserve supported material when topic placement is uncertain
+
+On `fix/dorian-save-supported-placement`, the automatic first-save path treats topic-placement wording as a private warning when fidelity and timing checks pass. Relish selects an existing faithful primary mapping and permits contextual use elsewhere. Changed meaning or timing remains a hold for the affected topics and any related topics. The worker validates the independent set again before saving. Local coverage includes competing homes, a vocabulary mismatch, changed meaning and timing, and an automatic partial save in the disposable database. Hosted verification is pending. No migration or configuration change.

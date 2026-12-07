@@ -98,8 +98,8 @@ const discovery = {
 };
 const writing = { revisedUnderstanding: first, existingKnowledge: [], newKnowledge: [] };
 
-for (const ambiguous of [false, true]) {
-	test('pilot ' + (ambiguous ? 'holds a shared detail with competing homes' : 'completes a clear home for a shared detail'), async () => {
+for (const outcome of ['clear', 'ambiguous', 'different wording', 'changed meaning', 'changed timing']) {
+	test('pilot preserves independent topics when placement is ' + outcome, async () => {
 		const shared = 'The participant values creative collaboration in planning community events.';
 		const other = 'The participant enjoys tinkering with old clocks.';
 		const areas = [
@@ -132,9 +132,19 @@ for (const ambiguous of [false, true]) {
 		const [work, community] = structural.proposedTopics;
 		// Work can be the primary home while the same detail also informs Community.
 		community.meaningUnitRefs.push(key + '#M1');
-		community.meaningChecks.push({ ...work.meaningChecks[0], primaryHomeFit: ambiguous ? 'PURPOSE_CONTEXT_FIT' : 'AMBIGUOUS' });
+		community.meaningChecks.push({ ...work.meaningChecks[0],
+			primaryHomeFit: outcome === 'ambiguous' ? 'PURPOSE_CONTEXT_FIT' : 'AMBIGUOUS' });
 		community.proposedUnderstanding += ' ' + shared;
 		community.sourceTargetKeys.push(key);
+		if (outcome === 'different wording') {
+			structural.topicAudits[0].meaningUnits[0].purposeContext = 'Describes a preference for mutually useful engagement.';
+			work.reason = 'The activity fits an ongoing project.';
+		}
+		if (outcome === 'changed meaning') community.meaningChecks[1].fidelity = 'STRENGTHENED';
+		if (outcome === 'changed timing') {
+			work.primaryMeaningUnitRefs = [key + '#M1'];
+			work.temporalScope = 'HISTORICAL';
+		}
 		const responses = model([
 			{ ...discovery, areas: areas.map(([realm, title], i) => ({
 				...discovery.areas[0], suggestedRealm: realm, suggestedTopic: title, relevantTurnIds: ['T' + (i + 1)]
@@ -144,11 +154,16 @@ for (const ambiguous of [false, true]) {
 		]);
 		const result = await assessBrokerConversation(source, responses, allow, undefined, [], undefined, undefined, true);
 		const saved = result.candidate.streams[0].topics.map(topic => topic.title).sort();
-		assert.deepEqual(saved, ambiguous ? ['Restoring clocks'] : ['Creative work', 'Event planning', 'Restoring clocks']);
+		const heldBack = ['changed meaning', 'changed timing'].includes(outcome);
+		assert.deepEqual(saved, heldBack ? ['Restoring clocks'] : ['Creative work', 'Event planning', 'Restoring clocks']);
 		assert.equal(result.provenance.invocations.length, 5);
 		const held = result.provenance.stageReview.find(panel => panel.heading === 'Topics held for structural review');
-		assert.equal(Boolean(held), ambiguous);
-		if (ambiguous) assert.equal(held.items.length, 2);
+		assert.equal(Boolean(held), heldBack);
+		const warning = result.provenance.stageReview.find(panel => panel.heading === 'Topic placement warnings');
+		assert.equal(Boolean(warning), ['ambiguous', 'different wording'].includes(outcome));
+		if (outcome === 'ambiguous')
+			assert.match(warning.items[0].text, /Selected Work \/ Creative work as the primary topic/);
+		if (heldBack) assert.equal(held.items.length, 2);
 		else {
 			const [meaning] = result.candidate.meanings.filter(row => row.text === shared);
 			assert.equal(result.candidate.meanings.filter(row => row.text === shared).length, 1);

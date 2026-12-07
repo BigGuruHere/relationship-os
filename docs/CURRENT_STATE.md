@@ -451,3 +451,7 @@ The `fix/dorian-structural-partial-save` branch completes missing primary assign
 ### Dorian saves Broker's accepted paragraphs
 
 On `fix/dorian-broker-topic-save`, the automatic pilot saves Broker's finished paragraphs using the participant turns already selected during discovery or follow-up analysis. The structural prompt no longer requests sentence-level source links or separate classifications for saving. The independent review remains available through the existing setting. Private source eligibility, revision history and the return-call wait continue to apply. The funding-pause regression is covered locally. Hosted verification is pending. No migration or setting change.
+
+### Dorian saves faithfully represented details despite placement warnings
+
+On `fix/dorian-save-supported-placement`, the automatic Broker path treats placement-only warnings as advisory and chooses a primary topic from existing faithful mappings. A warning appears in the private review. If a topic changes the meaning or timeline, the worker holds the affected material and can save a validated independent subset. No migration or setting change. Hosted verification is pending.

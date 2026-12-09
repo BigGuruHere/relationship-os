@@ -4,6 +4,7 @@
 // An authenticated external operator may register ONLY the configured owner in this
 // deployment. The control plane never gets direct database access or caller data.
 import { prisma } from '$lib/db';
+import type { Prisma } from '@prisma/client';
 import { buildScopedIndexToken, encrypt, decrypt } from '$lib/crypto';
 import { requiredEnv } from '$lib/server/config/requiredEnv';
 
@@ -155,20 +156,7 @@ export async function replaceDorianDeployment(input: {
       return {status:'ALREADY_REGISTERED',bindingId:active[0].id,agentDefinitionId:definition.id,environment:providerEnvironment};
     const collision=await tx.agentProviderBinding.count({where:{provider:'ELEVENLABS',providerAgentIdIdx:idx,isActive:true}});
     if(collision)throw new DorianRegistrationConflict('New ElevenLabs agent ID is already used by an active binding.');
-    const cutoff=new Date(Date.now()-2*60*60*1000);
-    const recent=await tx.networkDorianSession.count({where:{agentBindingId:previousBindingId,createdAt:{gte:cutoff}}});
-    if(recent>0)throw new DorianRegistrationConflict('Recent Dorian calls exist for this binding. Wait at least two hours after the final call before replacing.');
-    const activeWork=await tx.networkDorianSession.count({where:{agentBindingId:previousBindingId,
-      understandingOutcome:{in:['QUEUED','WORKING']}}});
-    if(activeWork>0)throw new DorianRegistrationConflict('Unfinished understanding processing must be recovered before replacing this binding.');
-    const priorSessions=await tx.networkDorianSession.findMany({where:{agentBindingId:previousBindingId,
-      conversationId:{not:null}},select:{conversationId:true},take:2001});
-    if(priorSessions.length>2000)throw new DorianRegistrationConflict('Too many historical sessions to verify safely. Manual audit required.');
-    const conversationIds=priorSessions.map(x=>x.conversationId).filter((x):x is string=>!!x);
-    if(conversationIds.length) {
-      const stillInCall=await tx.networkPhoneCaller.count({where:{understandingState:'IN_CALL',understandingConversationId:{in:conversationIds}}});
-      if(stillInCall>0)throw new DorianRegistrationConflict('A phone caller is still IN_CALL. Resolve this in Call Recovery before replacing.');
-    }
+    await assertLegacyBindingIdle(tx, previousBindingId);
     const now=new Date();
     await tx.agentProviderBinding.update({where:{id:previousBindingId},data:{isActive:false,validTo:now}});
     const next=await tx.agentProviderBinding.create({data:{
@@ -178,4 +166,65 @@ export async function replaceDorianDeployment(input: {
     },select:{id:true}});
     return {status:'REPLACED',bindingId:next.id,previousBindingId,agentDefinitionId:definition.id,environment:providerEnvironment};
   },{timeout:15000});
+}
+
+async function assertLegacyBindingIdle(tx: Prisma.TransactionClient, bindingId: string) {
+  const cutoff=new Date(Date.now()-2*60*60*1000);
+  const recent=await tx.networkDorianSession.count({where:{agentBindingId:bindingId,createdAt:{gte:cutoff}}});
+  if(recent>0)throw new DorianRegistrationConflict('Recent Dorian calls exist for this binding. Wait at least two hours after the final call before changing this binding.');
+  const activeWork=await tx.networkDorianSession.count({where:{agentBindingId:bindingId,
+    understandingOutcome:{in:['QUEUED','WORKING']}}});
+  if(activeWork>0)throw new DorianRegistrationConflict('Unfinished understanding processing must be recovered before changing this binding.');
+  const priorSessions=await tx.networkDorianSession.findMany({where:{agentBindingId:bindingId,
+    conversationId:{not:null}},select:{conversationId:true},take:2001});
+  if(priorSessions.length>2000)throw new DorianRegistrationConflict('Too many historical sessions to verify safely. Manual audit required.');
+  const conversationIds=priorSessions.map(x=>x.conversationId).filter((x):x is string=>!!x);
+  if(conversationIds.length) {
+    const stillInCall=await tx.networkPhoneCaller.count({where:{understandingState:'IN_CALL',understandingConversationId:{in:conversationIds}}});
+    if(stillInCall>0)throw new DorianRegistrationConflict('A phone caller is still IN_CALL. Resolve this in Call Recovery before changing this binding.');
+  }
+}
+
+export async function retireDorianDeployment(input: {
+  environment: unknown;
+  agentId: unknown;
+  bindingId: unknown;
+}) {
+  if (input.environment !== expectedRelishDorianEnvironment())
+    throw new DorianRegistrationConflict('Relish environment mismatch.');
+  const { agentId, bindingId } = input;
+  if (!validElevenLabsAgentId(agentId) || typeof bindingId !== 'string' ||
+      !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(bindingId))
+    throw new Error('Invalid binding retirement identifiers.');
+
+  const ownerUserId = configuredOwner();
+  const environment = expectedProviderEnvironment();
+  const providerAgentIdIdx = buildScopedIndexToken(agentId, PROVIDER_SCOPE);
+  return prisma.$transaction(async tx => {
+    // Serialize with registration and replacement. Match the exact row shown to the operator.
+    await tx.$queryRaw`SELECT 1::integer AS locked FROM (SELECT pg_advisory_xact_lock(820300031)) AS lock_row`;
+    const binding = await tx.agentProviderBinding.findFirst({
+      where: {
+        id: bindingId, userId: ownerUserId, provider: 'ELEVENLABS', environment, providerAgentIdIdx,
+        agentDefinition: { userId: ownerUserId, key: 'DORIAN', category: 'conversation', deploymentScope: 'external_voice' }
+      },
+      select: { id: true, isActive: true }
+    });
+    if (!binding) throw new DorianRegistrationConflict('Binding no longer matches this agent and environment. Refresh and try again.');
+    if (!binding.isActive) return { status: 'ALREADY_RETIRED', bindingId, environment };
+
+    await assertLegacyBindingIdle(tx, binding.id);
+    // Foundation calls carry the provider agent ID rather than a deployment binding ID.
+    const recent = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    const foundationCall = await tx.dorianFoundationCall.findFirst({
+      where: { agentId, OR: [{ state: 'QUEUED' }, { createdAt: { gte: recent } }] },
+      select: { id: true }
+    });
+    if (foundationCall)
+      throw new DorianRegistrationConflict('Recent or unfinished Foundation calls exist for this agent. Let processing finish and wait at least two hours after the final call.');
+
+    const now = new Date();
+    await tx.agentProviderBinding.update({ where: { id: binding.id }, data: { isActive: false, validTo: now } });
+    return { status: 'RETIRED', bindingId, environment };
+  }, { timeout: 15000 });
 }

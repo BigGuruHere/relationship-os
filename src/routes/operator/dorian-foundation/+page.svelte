@@ -1,9 +1,25 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import type { ActionData, PageData } from './$types';
 	export let data: PageData;
 	export let form: ActionData;
 	let draftEdited = false;
 	$: if (form) draftEdited = false;
+	let timeZone = 'Australia/Melbourne';
+	// Render consistently on the server, then use the operator's browser timezone.
+	onMount(() => {
+		timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || timeZone;
+	});
+	$: callTime = new Intl.DateTimeFormat('en-AU', {
+		timeZone,
+		day: 'numeric',
+		month: 'short',
+		year: 'numeric',
+		hour: '2-digit',
+		minute: '2-digit',
+		hourCycle: 'h23',
+		timeZoneName: 'short'
+	});
 	const labels = {
 		AWAITING_TERMS: 'Awaiting consent',
 		QUEUED: 'Processing',
@@ -95,9 +111,10 @@
 			<li>
 				{#if call.canReview}<a href={'/operator/dorian-foundation/' + call.id}>Open conversation</a
 					>{/if}
-				<time datetime={call.at}>{call.at.slice(0, 16).replace('T', ' ')} UTC</time>
+				<time datetime={call.at}>{callTime.format(new Date(call.at))}</time>
 				· {call.channel} · {labels[call.state]}
 				{#if call.analysisIssue} · <strong>Analysis needs attention</strong> <code>{call.analysisIssue}</code>{/if}
+				<div>Relish user ID <code class="user-id">{call.ownerUserId}</code></div>
 			</li>
 		{:else}<li>No conversations yet.</li>{/each}
 	</ul>
@@ -115,5 +132,8 @@
 	}
 	button {
 		justify-self: start;
+	}
+	.user-id {
+		overflow-wrap: anywhere;
 	}
 </style>

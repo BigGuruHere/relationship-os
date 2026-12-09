@@ -36,3 +36,16 @@ test('multiple active provider agents require explicit default only for outgoing
  assert.match(network,/startSharedNetworkSession/);
  assert.match(network,/defaultSharedDorianProviderAgentId/);
 });
+
+test('retirement scopes the historical update to the exact provider binding and checks calls first',()=>{
+ const retire = registry.slice(registry.indexOf('export async function retireDorianDeployment'));
+ assert.match(retire,/input\.environment !== expectedRelishDorianEnvironment\(\)/);
+ assert.match(retire,/id: bindingId, userId: ownerUserId, provider: 'ELEVENLABS', environment, providerAgentIdIdx/);
+ assert.match(retire,/ALREADY_RETIRED/);
+ const update=retire.indexOf('agentProviderBinding.update');
+ assert.ok(update>retire.indexOf('assertLegacyBindingIdle(tx, binding.id)'));
+ assert.ok(update>retire.indexOf('dorianFoundationCall.findFirst'));
+ assert.match(retire,/state: 'QUEUED'/);
+ assert.match(retire,/isActive: false, validTo: now/);
+ assert.doesNotMatch(retire,/agentProviderBinding\.delete/);
+});

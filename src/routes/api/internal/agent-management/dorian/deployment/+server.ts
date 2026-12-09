@@ -3,7 +3,7 @@
 import { json } from '@sveltejs/kit';
 import { timingSafeEqual } from 'node:crypto';
 import type { RequestHandler } from './$types';
-import { readDorianDeploymentRegistration, registerDorianDeployment, replaceDorianDeployment,
+import { readDorianDeploymentRegistration, registerDorianDeployment, replaceDorianDeployment, retireDorianDeployment,
   DorianRegistrationConflict } from '$lib/server/integrations/elevenlabs/dorianDeploymentRegistry';
 
 const NO_STORE={'cache-control':'no-store'};
@@ -33,10 +33,20 @@ export const POST:RequestHandler=async({request})=>{
   let body:Record<string,unknown>;
   try{const raw=await request.text();if(raw.length>3000)throw Error('size');const v=JSON.parse(raw);if(!v||typeof v!=='object'||Array.isArray(v))throw Error('shape');body=v;}
   catch{return json({error:'INVALID_REQUEST'},{status:400,headers:NO_STORE});}
-  const replacing=body.operation==='REPLACE';
-  if(body.confirm!==(replacing?'REPLACE':'REGISTER'))
+  const operation = body.operation ?? 'REGISTER';
+  if (!['REGISTER', 'REPLACE', 'RETIRE'].some(value => value === operation))
+    return json({error:'INVALID_OPERATION'},{status:400,headers:NO_STORE});
+  if(body.confirm !== operation)
     return json({error:'EXPLICIT_CONFIRMATION_REQUIRED'},{status:400,headers:NO_STORE});
-  try{return json(await (replacing?replaceDorianDeployment({ environment: body.environment, agentId: body.agentId, previousBindingId: body.previousBindingId }):registerDorianDeployment({ environment: body.environment, agentId: body.agentId })),{headers:NO_STORE});}
+  const { environment, agentId } = body;
+  try {
+    const result = operation === 'RETIRE'
+      ? await retireDorianDeployment({ environment, agentId, bindingId: body.bindingId })
+      : operation === 'REPLACE'
+        ? await replaceDorianDeployment({ environment, agentId, previousBindingId: body.previousBindingId })
+        : await registerDorianDeployment({ environment, agentId });
+    return json(result, {headers:NO_STORE});
+  }
   catch(error){
     const conflict=error instanceof DorianRegistrationConflict;
     if(!conflict) {

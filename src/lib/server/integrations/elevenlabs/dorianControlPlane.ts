@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 // or proxy-routing decisions. It only projects already authorised information into
 // a prompt. Changes to safety/security gates remain code-controlled in Relish.
 import { requiredEnv } from '$lib/server/config/requiredEnv';
+import { describeDorianSnapshotFailure } from './dorianSnapshotFailure.mjs';
 import { prisma } from '$lib/db';
 import { decrypt } from '$lib/crypto';
 import { foundationDorianAgent, foundationDorianPhoneAgent } from '$lib/server/foundation/dorianCallConfig';
@@ -142,7 +143,15 @@ export async function fetchPublishedDorianConfig(providerAgentId?:string): Promi
     console.warn(`[Relish control plane] Management error HTTP ${response.status}; using verified ${environment} revision ${validatedSnapshot.revision}.`);
     return validatedSnapshot;
   }
-  if (!response.ok) throw new Error(`[Relish control plane] Configuration fetch failed (HTTP ${response.status}).`);
+  if (!response.ok) {
+    // Distinguish a missing publication from an unrelated Console outage.
+    if (response.status === 503) {
+      const failure = await response.json().catch(() => null);
+      if (failure?.error === 'AGENT_CONFIG_NOT_PUBLISHED')
+        throw new Error('[Relish control plane] Agent configuration is not published.');
+    }
+    throw new Error(`[Relish control plane] Configuration fetch failed (HTTP ${response.status}).`);
+  }
   let payload: any;
   try { payload = await response.json(); }
   catch { throw new Error('[Relish control plane] Invalid published JSON response.'); }
@@ -304,7 +313,7 @@ export async function syncActiveDorianConfigSnapshots(): Promise<number> {
     validFrom: { lte: new Date() }, OR: [{ validTo: null }, { validTo: { gt: new Date() } }],
     agentDefinition: { key: 'DORIAN', userId: owner, category: 'conversation', deploymentScope: 'external_voice' }
   }, select: { providerAgentIdEnc: true } }) : [];
-  const foundationIds = foundationConsoleAgentIds();
+  const foundationIds = foundationConsoleTargets().map(target => target.agentId);
   let synced = 0;
   for (const item of bindings) {
     if (!item.providerAgentIdEnc) continue;
@@ -316,16 +325,29 @@ export async function syncActiveDorianConfigSnapshots(): Promise<number> {
   return synced;
 }
 
-function foundationConsoleAgentIds() {
-  return foundationConsoleEnabled()
-    ? [foundationDorianAgent(), foundationDorianPhoneAgent()].filter((id): id is string => Boolean(id))
-    : [];
+function foundationConsoleTargets() {
+  if (!foundationConsoleEnabled()) return [];
+  const targets: { channel: 'browser' | 'phone'; agentId: string }[] = [];
+  const browserAgent = foundationDorianAgent();
+  const phoneAgent = foundationDorianPhoneAgent();
+  if (browserAgent) targets.push({ channel: 'browser', agentId: browserAgent });
+  if (phoneAgent) targets.push({ channel: 'phone', agentId: phoneAgent });
+  return targets;
 }
 
 // Resolve the browser and phone IDs from Foundation's own deployment config.
 export async function syncFoundationDorianConfigSnapshots(): Promise<number> {
   // One unpublished agent must not block refresh of the other agents.
-  const results = await Promise.allSettled(foundationConsoleAgentIds().map(agentId => fetchPublishedDorianConfig(agentId)));
+  const targets = foundationConsoleTargets();
+  const results = await Promise.allSettled(targets.map(({ agentId }) => fetchPublishedDorianConfig(agentId)));
+  results.forEach((result, index) => {
+    if (result.status === 'rejected') {
+      console.warn('[Dorian Foundation] Agent snapshot refresh failed', {
+        channel: targets[index].channel,
+        reason: describeDorianSnapshotFailure(result.reason)
+      });
+    }
+  });
   if (results.some(result => result.status === 'rejected'))
     throw new Error('[Relish control plane] One or more agent snapshots could not be refreshed.');
   return results.length;

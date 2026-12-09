@@ -1051,7 +1051,11 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.equal((await startTelephone('conv_phone_during_analysis_retry')).mode, 'PROCESSING_ONLY');
 		const listReviews = await vite.ssrLoadModule('/src/routes/operator/dorian-foundation/+page.server.ts');
 		const reviewListEvent = { locals: owner, url: new URL('/operator/dorian-foundation', origin), setHeaders() {} };
-		assert.equal((await listReviews.load(reviewListEvent)).calls.find(call => call.id === phoneRow.id).analysisIssue, 'MODEL_TIMEOUT');
+		const listedPhoneCall = (await listReviews.load(reviewListEvent)).calls.find(call => call.id === phoneRow.id);
+		assert.equal(listedPhoneCall.analysisIssue, 'MODEL_TIMEOUT');
+		assert.equal(listedPhoneCall.channel, 'Telephone');
+		assert.equal(listedPhoneCall.ownerUserId, phoneOwner);
+		assert.match(listedPhoneCall.at, /Z$/);
 		assert.equal(brokerRequests.filter(line => line.startsWith('TARGET SPEAKER:')).length, 1);
 		assert.equal(brokerRequests.filter(line => line.startsWith('SEMANTIC AREA:')).length, 2);
 		brokerRequests.length = 0;
@@ -1220,9 +1224,12 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 			conversation_id: appRecall.conversationId, agent_id: 'synthetic-agent', status: 'done',
 			transcript: [{ role: 'agent', message: 'Hello.' }, { role: 'user', message: 'Hello.' }]
 		})), true);
-		const quietRow = (await db.query('SELECT state FROM "DorianFoundationCall" WHERE "conversationId"=$1',
+		const quietRow = (await db.query('SELECT id, state FROM "DorianFoundationCall" WHERE "conversationId"=$1',
 			[appRecall.conversationId])).rows[0];
 		assert.equal(quietRow.state, 'NO_CHANGE');
+		const listedAppCall = (await listReviews.load(reviewListEvent)).calls.find(call => call.id === quietRow.id);
+		assert.equal(listedAppCall.channel, 'In-app');
+		assert.equal(listedAppCall.ownerUserId, phoneOwner);
 		assert.equal(await count('FoundationLuRevision'), revisionsBeforeQuiet);
 
     // A pasted transcript uses the same worker and saves to the signed-in Dev owner's LU.

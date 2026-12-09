@@ -71,6 +71,7 @@ export const load: PageServerLoad = async ({ locals, url, setHeaders }) => {
 		take: 50,
 		select: {
 			id: true,
+			ownerUserId: true,
 			conversationId: true,
 			createdAt: true,
 			state: true,
@@ -82,8 +83,9 @@ export const load: PageServerLoad = async ({ locals, url, setHeaders }) => {
 	return {
 		importId: locals.env === 'dev' && dorianAutomaticLuEnabled() ? randomUUID() : null,
 		defaultUtcTime: new Date().toISOString().slice(0, 16),
-		calls: calls.map(({ id, conversationId, createdAt, state, analysisIssue, sourceId, phoneChannelId }) => ({
+		calls: calls.map(({ id, ownerUserId, conversationId, createdAt, state, analysisIssue, sourceId, phoneChannelId }) => ({
 			id,
+			ownerUserId,
 			at: createdAt.toISOString(),
 			state,
 			analysisIssue: dorianAnalysisIssueForReview(state, analysisIssue),
@@ -92,7 +94,7 @@ export const load: PageServerLoad = async ({ locals, url, setHeaders }) => {
 				? 'Transcript import'
 				: phoneChannelId
 					? 'Telephone'
-					: 'App'
+					: 'In-app'
 		}))
 	};
 };

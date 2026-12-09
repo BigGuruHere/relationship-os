@@ -157,7 +157,7 @@ export async function drainQueuedPolicySms(limit = 5): Promise<number> {
       }
       const message = current.legalUrl === relish.legalUrl
         ? `Relish: Please review the current Terms of Use and Privacy Notice before speaking with Dorian: ${current.legalUrl} Calls may be recorded, transcribed and privately processed with your agreement. Reply STOP to opt out of texts.`
-        : `Dorian Kreed: Please review our Terms and Privacy Policy before your AI call: ${current.legalUrl} Reply STOP to opt out of texts.`;
+        : `Hi, it's Dorian Kreed. Just a quick note - you can view my current Terms & Conditions and Privacy Statement here: ${current.legalUrl} Reply STOP to opt out of texts.`;
       await sendTelnyxSms(phone, message);
       await prisma.relishPolicySmsDispatch.update({ where: { id: row.id },
         data: { state: 'SENT', acceptedAt: new Date() } });

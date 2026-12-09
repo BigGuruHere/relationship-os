@@ -24,7 +24,9 @@ test('registration is idempotent, serialized and rejects provider-ID collisions'
 test('API requires a separate bearer token, confirmation, strict JSON and has no public write fallback',()=>{
   assert.match(endpoint,/RELISH_DORIAN_DEPLOYMENT_REGISTRATION_TOKEN/);
   assert.match(endpoint,/timingSafeEqual/);
-  assert.match(endpoint,/body\.confirm!==\(replacing\?'REPLACE':'REGISTER'\)/);
+  assert.match(endpoint,/body\.confirm !== operation/);
+  assert.match(endpoint,/\['REGISTER', 'REPLACE', 'RETIRE'\]/);
+  assert.match(endpoint,/retireDorianDeployment\(\{ environment, agentId, bindingId: body\.bindingId \}\)/);
   assert.match(endpoint,/request\.headers\.get\('content-type'\)/);
 });
 test('shared Dorian binding resolves from the local DB rather than an external UUID',()=>{

@@ -1016,7 +1016,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.equal(await drainQueuedPolicySms(), 1);
 		assert.equal(sms.length, 1);
 		assert.equal(sms[0].to, mobile);
-		assert.match(sms[0].text, /^Dorian Kreed:.*https:\/\/doriankreed\.com\/legal\//);
+		assert.equal(sms[0].text, "Hi, it's Dorian Kreed. Just a quick note - you can view my current Terms & Conditions and Privacy Statement here: https://doriankreed.com/legal/ Reply STOP to opt out of texts.");
 		sms.length = 0;
 		const acceptedPhone = await acceptFoundationTelephonePolicy({
 			token: phoneVars.relish_network_session, conversationId: phoneVars.conversation_id, agreement: true

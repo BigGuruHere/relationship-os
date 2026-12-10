@@ -1,7 +1,7 @@
 // Stage 8.22.4: provider-facing response contract for Dorian's shared agent.
 // Never log or include actual session tokens in contract diagnostics.
 const contractDefaults = Object.freeze({
-  memory_and_identity_context: '', call_instruction: '', call_type: 'INBOUND_PHONE',
+  call_instruction: '', call_type: 'INBOUND_PHONE',
   user_name: '', previous_calls: '0', last_call_summary: '', emotion_label: '',
   agent_website: '', agent_type: 'DORIAN', relish_terms_status: 'REQUIRED',
   relish_terms_sms_status: 'NOT_AVAILABLE', terms_agreed: false,
@@ -15,8 +15,9 @@ const sentinels = new Set(['PROCESSING_NO_SESSION', 'UNRESOLVED_NO_SESSION']);
  * the runtime checks below before the response is sent to ElevenLabs.
  * @param {unknown} payload
  * @param {'PARTICIPANT' | 'BROWSER' | 'PROCESSING_ONLY' | 'UNRESOLVED'} mode
+ * @param {'LEGACY' | 'FOUNDATION'} [profile]
  */
-export function finishDorianInitiationData(payload, mode) {
+export function finishDorianInitiationData(payload, mode, profile = 'LEGACY') {
   if (!payload || typeof payload !== 'object' ||
       !('type' in payload) || payload.type !== 'conversation_initiation_client_data' ||
       !('dynamic_variables' in payload) || !payload.dynamic_variables ||
@@ -27,7 +28,10 @@ export function finishDorianInitiationData(payload, mode) {
   // A generic object has been structurally validated; individual values are
   // still untrusted and must pass the scalar/credential checks below.
   /** @type {Record<string, unknown>} */
-  const vars = { ...contractDefaults, .../** @type {Record<string, unknown>} */ (payload.dynamic_variables) };
+  // Supply the memory variable expected by the selected agent even when recall
+  // is gated. Foundation prompts use one field, including on held calls.
+  const recallDefault = profile === 'FOUNDATION' ? { living_understanding: '[]' } : { memory_and_identity_context: '' };
+  const vars = { ...contractDefaults, ...recallDefault, .../** @type {Record<string, unknown>} */ (payload.dynamic_variables) };
   for (const [key, value] of Object.entries(vars)) {
     if (value === null || value === undefined || !['string', 'number', 'boolean'].includes(typeof value)) {
       throw new Error(`Invalid Dorian initiation variable type: ${key}`);

@@ -87,7 +87,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		'RELISH_FOUNDATION_DORIAN', 'RELISH_FOUNDATION_DORIAN_AGENT_ID', 'RELISH_FOUNDATION_DORIAN_TOOL_SECRET',
 		'RELISH_FOUNDATION_DORIAN_AUTO_LU', 'RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW',
 		'ELEVENLABS_API_KEY', 'APP_ORIGIN', 'RAILWAY_ENVIRONMENT_ID', 'RELISH_LEGAL_DOCUMENTS_PUBLISHED',
-		'RELISH_PILOT_TERMS_VERSION', 'RELISH_PILOT_CONVERSATIONAL_TERMS', 'RELISH_FOUNDATION_DORIAN_PHONE_AGENT_ID',
+		'ELEVENLABS_TOOL_SECRET', 'RELISH_PILOT_TERMS_VERSION', 'RELISH_PILOT_CONVERSATIONAL_TERMS', 'RELISH_FOUNDATION_DORIAN_PHONE_AGENT_ID',
 		'RELISH_CONTROL_PLANE_ENABLED', 'RELISH_CONTROL_PLANE_ENV', 'RELISH_FOUNDATION_DORIAN_CONSOLE',
 		'RELISH_DORIAN_PHONE_FIRST', 'RELISH_EXCHANGE_REALM', 'RELISH_EXCHANGE_TEST_PHONES', 'RELISH_EXCHANGE_BROWSER_ENABLED',
 		'RELISH_DEV_FOUNDATION_PILOT_TARGET', 'TELNYX_API_KEY', 'RELISH_DORIAN_SMS_NUMBER', 'TELEPHONY_DEFAULT_COUNTRY',
@@ -744,7 +744,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		const { processDorianFoundationCall } = await load('server/foundation/dorianCalls');
 		const participant = { ...owner, sessionId: 'participant-browser-session', user: { id: 'stranger', role: 'member' } };
 		// A private default-profile name personalises only its own account.
-		await db.query('INSERT INTO "Profile" (id, "userId", "displayName", "isDefault") VALUES ($1,$2,$3,true)', ['startup-profile', 'stranger', 'Alex']);
+		await db.query('INSERT INTO "Profile" (id, "userId", "displayName", "isDefault") VALUES ($1,$2,$3,true)', ['startup-profile', 'stranger', 'Alex Smith']);
 		const launchUrl = new URL('/dorian', origin);
 		async function launch(number, locals = participant, consent = '', policyVersion = 'fixture-v1', requestOrigin = origin) {
 			const conversationId = 'conv_pilot_' + number;
@@ -782,6 +782,14 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 				method: 'POST', headers: { authorization: 'Bearer ' + secret }, body: JSON.stringify({ conversation_id: conversationId })
 			}) });
 		}
+		process.env.ELEVENLABS_TOOL_SECRET = 'synthetic-shared-name-tool-secret';
+		const nameTool = await vite.ssrLoadModule('/src/routes/api/webhooks/elevenlabs/tools/save-preferred-name/+server.ts');
+		async function saveName(conversationId, session, name, secret = process.env.ELEVENLABS_TOOL_SECRET) {
+			return nameTool.POST({ request: new Request(new URL('/api/webhooks/elevenlabs/tools/save-preferred-name', origin), {
+				method: 'POST', headers: { authorization: 'Bearer ' + secret },
+				body: JSON.stringify({ conversation_id: conversationId, relish_network_session: session, preferred_name: name })
+			}) });
+		}
 		assert.equal((await launch('missing-consent', participant, '')).response.status, 400);
 		assert.equal((await launch('stale-consent', participant, '1', 'fixture-v0')).response.status, 400);
 		const termsState = locals => callRoute.load({ locals, url: launchUrl, setHeaders() {} });
@@ -803,7 +811,16 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 				[participant.user.id])).rows[0].method, 'BROWSER_EXPLICIT');
 			assert.deepEqual(Object.keys(response).sort(), ['initiation', 'reference', 'token']);
 			assert.equal(response.initiation.dynamicVariables.relish_terms_status, 'ACCEPTED');
-			assert.equal(response.initiation.dynamicVariables.user_name, 'Alex');
+			assert.equal(response.initiation.dynamicVariables.user_name, round === 1 ? 'Alex' : 'Lex');
+			if (round === 1) {
+				const token = response.initiation.dynamicVariables.relish_network_session;
+				assert.equal((await saveName(conversationId, token, 'Lex', 'wrong-secret')).status, 401);
+				assert.equal((await saveName(conversationId, '0'.repeat(64), 'Lex')).status, 403);
+				assert.deepEqual(await (await saveName(conversationId, token, 'Lex')).json(),
+					{ status: 'SAVED', preferredName: 'Lex' });
+				assert.equal((await db.query('SELECT "displayName" FROM "Profile" WHERE id=$1',
+					['startup-profile'])).rows[0].displayName, 'Alex Smith');
+			}
 			assert.equal(response.initiation.dynamicVariables.continuity_status, round === 1 ? 'FIRST_SAVED_CALL' : 'RETURNING');
 			assert.equal(JSON.parse(response.initiation.dynamicVariables.living_understanding).length, round - 1);
 			if (round === 2) {
@@ -970,7 +987,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		for (const [agentId, foundationScenarios] of [
 			['synthetic-agent', { first: { context: 'Shared first-call purpose.' },
 				returning: { greeting: 'Welcome back from the console.' } }],
-			['synthetic-phone-agent', { phoneConsent: { greeting: 'Hello, this is Dorian. Let us review the terms.',
+			['synthetic-phone-agent', { phoneConsent: { greeting: 'Hi {{user_name}}, this is Dorian. Let us review the terms.',
 				instruction: 'Give the caller time.' }, phoneReturning: { instruction: 'Keep the return call relaxed.' } }]
 		]) {
 			const key = 'A' + createHash('sha256').update(agentId).digest('hex').slice(0, 22);
@@ -993,7 +1010,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.equal(phoneVars.relish_terms_status, 'REQUIRED');
 		assert.equal(phoneVars.relish_terms_sms_status, 'NOT_AVAILABLE');
 		assert.match(phoneVars.call_instruction, /explicit agreement.*Give the caller time/);
-		assert.equal(firstPhone.payload.conversation_config_override.agent.first_message, 'Hello, this is Dorian. Let us review the terms.');
+		assert.equal(firstPhone.payload.conversation_config_override.agent.first_message, 'Hi there, this is Dorian. Let us review the terms.');
 		assert.doesNotMatch(phoneVars.call_instruction, /Legacy copy/);
 		assert.equal(phoneVars.living_understanding, undefined);
 		const phoneRow = (await db.query('SELECT * FROM "DorianFoundationCall" WHERE "conversationId"=$1',
@@ -1018,11 +1035,15 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.equal(sms[0].to, mobile);
 		assert.equal(sms[0].text, "Hi, it's Dorian Kreed. Just a quick note - you can view my current Terms & Conditions and Privacy Statement here: https://doriankreed.com/legal/ Reply STOP to opt out of texts.");
 		sms.length = 0;
+		assert.deepEqual(await (await saveName(phoneVars.conversation_id, phoneVars.relish_network_session, 'Charlie')).json(),
+			{ status: 'POLICY_REQUIRED' });
 		const acceptedPhone = await acceptFoundationTelephonePolicy({
 			token: phoneVars.relish_network_session, conversationId: phoneVars.conversation_id, agreement: true
 		});
 		assert.equal(acceptedPhone.status, 'ACCEPTED');
 		assert.equal(acceptedPhone.startup_context.call_context, 'Shared first-call purpose.');
+		assert.deepEqual(await (await saveName(phoneVars.conversation_id, phoneVars.relish_network_session, 'Charlie')).json(),
+			{ status: 'SAVED', preferredName: 'Charlie' });
 		const { rows: phoneAcceptances } = await db.query(
 			'SELECT "policyVersion", "termsUrl", "privacyUrl" FROM "RelishCallPolicyAcceptance" WHERE "userId"=$1', [phoneOwner]);
 		assert.deepEqual(phoneAcceptances, [{
@@ -1094,6 +1115,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.equal(withEvidence.history[0].topics[0].evidence[0].quote, collaboratorQuote);
 		const returningPhone = await startTelephone('conv_phone_first_return');
 		assert.equal(returningPhone.payload.dynamic_variables.terms_agreed, true);
+		assert.equal(returningPhone.payload.dynamic_variables.user_name, 'Charlie');
 		assert.equal(returningPhone.payload.conversation_config_override.agent.first_message, 'Welcome back from the console.');
 		assert.match(returningPhone.payload.dynamic_variables.call_instruction, /^Keep the return call relaxed\./);
 		assert.match(returningPhone.payload.dynamic_variables.living_understanding, /looking for a marketing collaborator/);
@@ -1130,6 +1152,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.equal((await launch('phone-policy-only', activatedParticipant)).response.status, 400);
 		const appContinuation = await launch('phone-activated', activatedParticipant, '1');
 		assert.equal(appContinuation.response.initiation.dynamicVariables.terms_agreed, true);
+		assert.equal(appContinuation.response.initiation.dynamicVariables.user_name, 'Charlie');
 		assert.match(appContinuation.response.initiation.dynamicVariables.living_understanding, /looking for a marketing collaborator/);
 		assert.doesNotMatch(JSON.stringify(appContinuation.response.initiation.dynamicVariables), /equity/i);
 		assert.equal(appContinuation.response.initiation.dynamicVariables.last_call_summary, '');

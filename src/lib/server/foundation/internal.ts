@@ -10,6 +10,7 @@ type Boundary = {
 	mode:
 		| 'ACCOUNT_CHANNEL'
 		| 'DORIAN_PHONE_LOOKUP'
+		| 'DORIAN_PREFERRED_NAME'
 		| 'EXCHANGE'
 		| 'EXCHANGE_LOOKUP'
 		| 'EXCHANGE_BUDGET'
@@ -266,6 +267,17 @@ export function guardFoundationQuery(model: string | undefined, operation: strin
 		return args;
 	}
 	if (!scope?.ownerUserId) throw new FoundationDenied();
+	// The name tool can only update encrypted details on the exact active self.
+	if (scope.mode === 'DORIAN_PREFERRED_NAME') {
+		const { where, data } = args ?? {};
+		if (model !== 'FoundationSubject' || operation !== 'updateMany' || !scope.vaultId ||
+			typeof where?.id !== 'string' || where.ownerUserId !== scope.ownerUserId ||
+			where.selfUserId !== scope.ownerUserId || where.vaultId !== scope.vaultId ||
+			where.kind !== 'PERSON' || where.state !== 'ACTIVE' || Object.keys(where).length !== 6 ||
+			typeof data?.detailsEnc !== 'string' || Object.keys(data).length !== 1) throw new FoundationDenied();
+		return args;
+	}
+
 	// Resolve an exact verified mobile or a phone-first routing record.
 	// Return only routing metadata. Private content still requires an account lock and call proof.
 	if (scope.mode === 'DORIAN_PHONE_LOOKUP') {

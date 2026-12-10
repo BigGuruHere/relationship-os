@@ -128,9 +128,8 @@ export async function lockActiveFoundationRoot(
 		throw new FoundationDenied();
 	return { vaultId: vault.id, epoch: enrollment.epoch };
 }
-// Only the telephone admission service and account-channel repository can
-// open this transaction. They verify the call or revalidate the exact channel.
-export function withDorianTelephoneAccount<T>(
+// Reviewed Dorian call repositories hold this lock while checking a call or channel.
+export function withDorianCallAccount<T>(
 	ownerUserId: string,
 	run: (tx: AppTransactionClient, root: { vaultId: string; epoch: number }) => Promise<T>
 ) {

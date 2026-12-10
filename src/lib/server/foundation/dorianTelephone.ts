@@ -5,16 +5,18 @@ import {
 	savePolicyAcceptance
 } from '$lib/server/core/relishCallPolicy';
 import { enqueueCurrentPolicySms, kickQueuedPolicySms } from '$lib/server/core/relishPolicySms';
-import { verificationPhone, claimMac, sameMac } from './exchangeCrypto';
+import { verificationPhone, sameMac } from './exchangeCrypto';
 import { dorianTelephoneMobile, resolveDorianTelephoneCaller } from './accountChannels';
-import { dorianConsentVersion, dorianPhoneFirstEnabled, dorianProcessingMessage, dorianProviderWindowMs, foundationDorianPhoneAgent } from './dorianCallConfig';
+import { dorianConsentVersion, dorianUnverifiedPhoneGeneration, dorianPhoneFirstEnabled, dorianProcessingMessage, dorianProviderWindowMs, foundationDorianPhoneAgent } from './dorianCallConfig';
 import { dorianCallProcessing, dorianRegistrationDelay, prepareDorianCall, refreshDorianConfigOnDemand } from './dorianCalls';
 import { FoundationDenied } from './internal';
-import { withDorianTelephoneAccount } from './policy';
+import { withDorianCallAccount } from './policy';
 import { readFoundationDorianScenarios } from '../integrations/elevenlabs/dorianControlPlane';
-import { phoneConsentCopy } from '../integrations/elevenlabs/foundationScenarioCopy';
+import { dorianGreetingName } from '../integrations/elevenlabs/foundationCallContext';
+import { phoneConsentCopy, renderDorianGreeting } from '../integrations/elevenlabs/foundationScenarioCopy';
 
-const conversationPattern = /^conv_[a-z0-9_-]{1,235}$/i;
+import { readDorianNames } from './dorianPreferredName';
+import { dorianConversationIdPattern, dorianTelephoneSession } from './dorianCallSession';
 
 function phoneEnvelope(firstMessage: string, dynamicVariables: Record<string, unknown>) {
 	return { type: 'conversation_initiation_client_data', dynamic_variables: dynamicVariables,
@@ -33,10 +35,6 @@ function closedPhoneCall(firstMessage: string, processing: boolean) {
 	};
 }
 
-function sessionMac(call: { id: string; conversationId: string; agentId: string }) {
-	return claimMac(JSON.stringify([call.id, call.conversationId, call.agentId]), 'dorian-telephone-session');
-}
-
 // The authenticated inbound route supplies the provider's caller ID and resolved agent.
 // Incoming caller ID grants session-scoped Dorian continuity. The opted-in
 // phone-first pilot can create an account without granting browser sign-in.
@@ -46,7 +44,7 @@ export async function startFoundationTelephoneCall(input: {
 	if (input.agentId !== foundationDorianPhoneAgent()) return null;
 	const phoneFirst = dorianPhoneFirstEnabled();
 	const unavailable = () => closedPhoneCall('Dorian is temporarily unavailable. Please try again shortly.', false);
-	if (typeof input.conversationId !== 'string' || !conversationPattern.test(input.conversationId))
+	if (typeof input.conversationId !== 'string' || !dorianConversationIdPattern.test(input.conversationId))
 		return phoneFirst ? unavailable() : null;
 	const conversationId = input.conversationId;
 	const policy = currentDorianTelephonePolicy();
@@ -59,7 +57,7 @@ export async function startFoundationTelephoneCall(input: {
 			: null;
 		if (!policyAvailable) return unavailable();
 		const { ownerUserId } = channel;
-		const admission = await withDorianTelephoneAccount(ownerUserId, async (tx, root) => {
+		const admission = await withDorianCallAccount(ownerUserId, async (tx, root) => {
 			const phone = await dorianTelephoneMobile(tx, ownerUserId, channel.id, channel.generation);
 			if (!phone || channel.phone !== phone)
 				throw new FoundationDenied();
@@ -83,11 +81,15 @@ export async function startFoundationTelephoneCall(input: {
 				nextAttemptAt: new Date(Date.now() + dorianRegistrationDelay())
 			} });
 			if (call.state === 'QUEUED' && !accepted) throw new FoundationDenied();
-			return { call, phone };
+			// A pending number gives call continuity after consent. Before consent,
+			// only an SMS-verified account can contribute a greeting name.
+			const consentName = !accepted && channel.generation !== dorianUnverifiedPhoneGeneration
+				? dorianGreetingName(await readDorianNames(tx, { ownerUserId, vaultId: root.vaultId })) : '';
+			return { call, phone, consentName };
 		});
 		if (!admission) return closedPhoneCall(dorianProcessingMessage, true);
-		const { call, phone } = admission;
-		const session = sessionMac(call);
+		const { call, phone, consentName } = admission;
+		const session = dorianTelephoneSession(call);
 		if (call.state === 'QUEUED') {
 			const context = await prepareDorianCall(call.id);
 			return { mode: 'PARTICIPANT' as const, payload: phoneEnvelope(context.firstMessage, {
@@ -108,11 +110,12 @@ export async function startFoundationTelephoneCall(input: {
 		refreshDorianConfigOnDemand();
 		const scenario = await readFoundationDorianScenarios(call.agentId);
 		const copy = phoneConsentCopy(scenario?.scenarios.phoneConsent);
+		const greeting = renderDorianGreeting(copy.greeting, consentName);
 		return { mode: 'PARTICIPANT' as const, payload: {
 			type: 'conversation_initiation_client_data',
-			...(copy.greeting ? { conversation_config_override: { agent: { first_message: copy.greeting } } } : {}),
+			...(greeting ? { conversation_config_override: { agent: { first_message: greeting } } } : {}),
 			dynamic_variables: {
-				...copy.variables,
+				...copy.variables, user_name: consentName,
 				...(scenario?.scenarios.phoneConsent ? { relish_agent_config_revision: String(scenario.revision) } : {}),
 				relish_network_session: session, conversation_id: conversationId,
 				relish_identity_status: 'PROVISIONAL_PHONE_ACCOUNT', call_type: 'FOUNDATION_SELF_PHONE',
@@ -130,19 +133,19 @@ export async function startFoundationTelephoneCall(input: {
 export async function acceptFoundationTelephonePolicy(input: {
 	token: unknown; conversationId: unknown; agreement: unknown;
 }) {
-	if (typeof input.conversationId !== 'string' || !conversationPattern.test(input.conversationId)) return null;
+	if (typeof input.conversationId !== 'string' || !dorianConversationIdPattern.test(input.conversationId)) return null;
 	const recorded = await prisma.dorianFoundationCall.findUnique({ where: { conversationId: input.conversationId } });
 	if (!recorded?.phoneChannelId) return null;
 	const unavailable = { status: 'UNAUTHORISED' as const };
 	if (typeof input.token !== 'string' || recorded.agentId !== foundationDorianPhoneAgent() ||
-		!sameMac(input.token, sessionMac(recorded))) return unavailable;
+		!sameMac(input.token, dorianTelephoneSession(recorded))) return unavailable;
 	if (input.agreement !== true && input.agreement !== 'yes' && input.agreement !== 'accepted')
 		return { status: 'NOT_ACCEPTED' as const };
 	const policy = currentDorianTelephonePolicy();
 	if (!conversationalPolicyEnabled() || !policy.valid || policy.version !== recorded.phonePolicyVersion)
 		return { status: 'POLICY_UNAVAILABLE' as const };
 	try {
-		const outcome = await withDorianTelephoneAccount(recorded.ownerUserId, async (tx, root) => {
+		const outcome = await withDorianCallAccount(recorded.ownerUserId, async (tx, root) => {
 			const call = await tx.dorianFoundationCall.findUnique({ where: { id: recorded.id } });
 			if (!call?.phoneChannelId || call.phoneChannelGeneration === null ||
 				root.vaultId !== call.vaultId || root.epoch !== call.epoch ||
@@ -180,7 +183,7 @@ export async function acceptFoundationTelephonePolicy(input: {
 // A Foundation-bound call must never fall through to the legacy transcript importer.
 // The shared worker fetches the provider transcript and checks the exact call binding.
 export async function finishFoundationTelephoneCall(conversationId: unknown, agentId: unknown, hasSpeech: boolean) {
-	if (typeof conversationId !== 'string' || !conversationPattern.test(conversationId)) return false;
+	if (typeof conversationId !== 'string' || !dorianConversationIdPattern.test(conversationId)) return false;
 	const call = await prisma.dorianFoundationCall.findUnique({ where: { conversationId },
 		select: { id: true, phoneChannelId: true, agentId: true } });
 	if (!call?.phoneChannelId) return false;

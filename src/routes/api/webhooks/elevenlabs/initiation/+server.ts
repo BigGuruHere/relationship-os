@@ -23,8 +23,8 @@ export const POST: RequestHandler = async ({ request, locals, url }) => {
   const traceId = elevenLabsTraceId('el-init');
   const initiationStarted = performance.now();
   // An application response log is not proof ElevenLabs accepted it.
-  const phoneResponse = (payload: unknown, mode: 'PARTICIPANT' | 'BROWSER' | 'PROCESSING_ONLY' | 'UNRESOLVED') => {
-    const validated = finishDorianInitiationData(payload, mode);
+  const phoneResponse = (payload: unknown, mode: 'PARTICIPANT' | 'BROWSER' | 'PROCESSING_ONLY' | 'UNRESOLVED', profile: 'LEGACY' | 'FOUNDATION' = 'LEGACY') => {
+    const validated = finishDorianInitiationData(payload, mode, profile);
     const durationMs = Math.round(performance.now() - initiationStarted);
     const contract = initiationContractDiagnostics(validated);
     elevenLabsLog(traceId, 'CONTRACT', 'Validated initiation response prepared.', {
@@ -144,7 +144,7 @@ export const POST: RequestHandler = async ({ request, locals, url }) => {
           agentId: body.agent_id, callerId: body.caller_id,
           conversationId: body.conversation_id, development: locals.env === 'dev'
         });
-        if (foundation) return phoneResponse(foundation.payload, foundation.mode);
+        if (foundation) return phoneResponse(foundation.payload, foundation.mode, 'FOUNDATION');
       }
       // Preflight before issuing a provisional phone session or claiming IN_CALL.
       const publishedDorian = await readPublishedDorianConfigSnapshot(String(body.agent_id || ''));

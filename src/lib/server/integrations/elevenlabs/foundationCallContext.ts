@@ -63,7 +63,7 @@ export function foundationCallInitiation(input: {
       call_context: input.purpose?.context ?? input.copy?.context ?? purpose.context,
       ...(input.revision ? { relish_agent_config_revision: String(input.revision) } : {}),
       continuity_status: input.returning ? 'RETURNING' : 'FIRST_SAVED_CALL',
-      memory_and_identity_context: memory, living_understanding: memory,
+      living_understanding: memory,
       last_call_summary: input.lastCallSummary, last_call_at: input.lastCallAt
     }
   };

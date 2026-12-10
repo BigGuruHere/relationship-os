@@ -12,6 +12,7 @@ import {
 	dorianProviderWindowMs, foundationDorianAgent
 } from './dorianCallConfig';
 import { aad, FoundationConflict } from './evidenceRecords';
+import { readDorianNames } from './dorianPreferredName';
 import { FoundationDenied } from './internal';
 import { runFoundationConversationAssessment } from './luAssessment';
 import { automaticallyApplyDorianLu, readDorianContinuity } from './livingUnderstanding';
@@ -259,13 +260,10 @@ export async function prepareDorianCall(id: string, purpose?: FoundationCallPurp
 	const topics = await readDorianContinuity(access);
 	const recent = await readDorianRecentConversation(
 		await resolveDorianCallAccess(id, { kind: 'launch' }, 'READ_CONVERSATION'), !dorianAutomaticLuEnabled());
-	const profile = await prisma.profile.findFirst({
-		where: { userId: access.ownerUserId, isDefault: true },
-		select: { displayName: true }, orderBy: { id: 'asc' }
-	});
+	const names = await withFoundationAccess(access, 'READ_LU', tx => readDorianNames(tx, access));
 	const telephone = access.dorian?.telephone ?? false;
 	const published = access.dorian && await readFoundationDorianScenarios(access.dorian.agentId);
-	return foundationCallInitiation({ name: profile?.displayName ?? '', topics, ...recent,
+	return foundationCallInitiation({ ...names, topics, ...recent,
 		channel: telephone ? 'TELEPHONE' : 'WEB', purpose,
 		...(published ? { copy: foundationScenarioCopy(published.scenarios, telephone, recent.returning),
 			revision: published.revision } : {}) });

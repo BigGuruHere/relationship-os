@@ -4,6 +4,7 @@ import { requiredEnv } from '$lib/server/config/requiredEnv';
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { timingSafeEqual, randomUUID } from 'node:crypto';
+import { saveFoundationDorianPreferredName } from '$lib/server/foundation/dorianPreferredName';
 import { saveProvisionalPreferredName } from '$lib/server/integrations/elevenlabs/preferredName';
 
 function providerAuthorised(value: string | null) {
@@ -42,11 +43,12 @@ export const POST: RequestHandler = async ({ request }) => {
     hasConversationId: typeof body.conversation_id === 'string'
   });
   try {
-    const result = await saveProvisionalPreferredName({
+    const input = {
       sessionToken: body.relish_network_session,
       conversationId: body.conversation_id,
       preferredName: body.preferred_name
-    });
+    };
+    const result = await saveFoundationDorianPreferredName(input) ?? await saveProvisionalPreferredName(input);
     const httpStatus = result.status === 'UNAUTHORISED' ? 403 : result.status === 'INVALID_NAME' ? 400 : 200;
     log('RESPONSE', { httpStatus, result: result.status });
     // Never echo a participant name in logs. Keep the existing tool response contract.

@@ -9,7 +9,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { prisma, type AppTransactionClient } from '$lib/db';
 import { encrypt, decrypt } from '$lib/crypto';
 import { FoundationDenied, runFoundationBoundary } from './internal';
-import { withDorianTelephoneAccount } from './policy';
+import { withDorianCallAccount } from './policy';
 import { provisionDorianPhoneFirstAccount } from './provisioning';
 import { dorianPhoneFirstEnabled, dorianUnverifiedPhoneGeneration } from './dorianCallConfig';
 import { encryptedUserEmailFields } from '$lib/server/userEmail';
@@ -128,7 +128,7 @@ export function dorianTelephoneMobile(
 // generation, and only while the Foundation account is still active.
 export async function resolveDorianPolicySmsPhone(ownerUserId: string, channelId: string, generation: number) {
 	try {
-		return await withDorianTelephoneAccount(ownerUserId, (tx) =>
+		return await withDorianCallAccount(ownerUserId, (tx) =>
 			dorianTelephoneMobile(tx, ownerUserId, channelId, generation)
 		);
 	} catch (cause) {

@@ -8,7 +8,11 @@ import { describeDorianSnapshotFailure } from './dorianSnapshotFailure.mjs';
 import { prisma } from '$lib/db';
 import { decrypt } from '$lib/crypto';
 import { foundationDorianAgent, foundationDorianPhoneAgent } from '$lib/server/foundation/dorianCallConfig';
-import { inheritFoundationScenarios, validateFoundationScenarios, type FoundationScenarios } from './foundationScenarioCopy';
+import { foundationCallWording } from './foundationCallContext';
+import {
+  foundationScenarioCopy, inheritFoundationScenarios, phoneConsentCopy, phoneConsentRules,
+  renderDorianGreeting, validateFoundationScenarios, type FoundationScenarios
+} from './foundationScenarioCopy';
 
 type Scenario = 'new' | 'returningUnnamed' | 'returningNamed';
 type Domain = 'business' | 'general' | 'dating';
@@ -364,6 +368,42 @@ function foundationConsoleTargets() {
 // Advertise only provider IDs eligible for wording sync on this deployment.
 export function foundationDorianWordingAgentIds(): string[] {
   return [...new Set(foundationConsoleTargets().map(target => target.agentId))];
+}
+
+// Run the same wording assembly as call startup with a sample name and no
+// participant account, conversation, credentials, or memory.
+export async function previewFoundationDorianWording(agentId: string) {
+  const target = foundationConsoleTargets().find(target => target.agentId === agentId);
+  if (!target) return null;
+  const published = await readFoundationDorianScenarios(agentId);
+  const telephone = target.channel === 'phone';
+  const scenarios = [false, true].map(returning => ({
+    label: returning ? 'Returning call' : 'First call',
+    ...foundationCallWording({
+      name: 'Alex', channel: telephone ? 'TELEPHONE' : 'WEB', returning,
+      copy: foundationScenarioCopy(published?.scenarios, telephone, returning)
+    })
+  }));
+  const consent = published?.scenarios.phoneConsent;
+  const consentCopy = phoneConsentCopy(consent);
+  return {
+    environment: runtimeEnvironment(), agentId, channel: target.channel,
+    revision: published?.revision ?? null,
+    scenarios: [
+      ...scenarios,
+      ...(telephone ? [{
+        label: 'Phone consent required',
+        greeting: renderDorianGreeting(consentCopy.greeting, '') ?? null,
+        greetingSource: consentCopy.greeting ? 'console' : 'elevenlabs',
+        context: consentCopy.variables.call_context ?? null,
+        contextSource: consentCopy.variables.call_context ? 'console' : null,
+        guidance: consent?.instruction ?? null,
+        guidanceSource: consent?.instruction ? 'console' : null,
+        fixedRules: consent?.instruction ? phoneConsentRules : null,
+        instruction: consentCopy.variables.call_instruction ?? null
+      }] : [])
+    ]
+  };
 }
 
 // The notification only identifies a revision. Relish reads its contents over

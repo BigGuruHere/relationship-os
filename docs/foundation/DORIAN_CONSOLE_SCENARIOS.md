@@ -24,3 +24,9 @@ With event dispatch enabled, Relish refreshes snapshots at startup and on call a
 After deploying the companion updates, edit the wording and click **Publish revision**. The Console uses the managed route or the one Relish environment reporting that provider agent as configured for wording. Relish reads and saves the revision through its existing authenticated Console API. New calls can use it as soon as the Console confirms the save.
 
 If the Console cannot verify one target or sync fails, the revision is still published in Agent Management. **Retry sync** retries delivery without creating another revision. Call start continues to read the saved snapshot. No new settings or migration are required. Roll out the Relish metadata update before the Console update to support agents without managed routes. Rollback is compatible with background refresh.
+
+## See the wording Relish sends
+
+After publishing, open **Sent to ElevenLabs** in Agent Management and load the preview. It reads the effective snapshot from the selected agent’s Relish environment and uses the same assembly as a real call. It shows the first, returning and, for phone agents, consent-required wording with a sample name. Empty consent copy delegates the greeting and prompt wording to ElevenLabs. No participant data is read.
+
+Edit how Dorian should respond to introduction requests in the Console scenario instructions. Relish’s fixed rules preserve terms, privacy, honest capability and AI identification. The fixed rules are labelled in the preview. Deploy the Relish endpoint update before the companion Console update. No new variables or migration are required.

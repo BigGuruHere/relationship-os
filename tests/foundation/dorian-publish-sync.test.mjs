@@ -50,7 +50,7 @@ test('publish sync saves new wording before acknowledgement and protects it agai
     resolve: { alias: { $lib: resolve('src/lib') } }
   });
   ({ prisma } = await vite.ssrLoadModule('/src/lib/db.ts'));
-  const { POST } = await vite.ssrLoadModule('/src/routes/api/internal/agent-management/dorian/deployment/+server.ts');
+  const { GET, POST } = await vite.ssrLoadModule('/src/routes/api/internal/agent-management/dorian/deployment/+server.ts');
   const { fetchPublishedDorianConfig, readPublishedDorianConfigSnapshot, readFoundationDorianScenarios, foundationDorianWordingAgentIds } =
     await vite.ssrLoadModule('/src/lib/server/integrations/elevenlabs/dorianControlPlane.ts');
 
@@ -65,7 +65,10 @@ test('publish sync saves new wording before acknowledgement and protects it agai
     openingReturningUnnamed: 'opening', instructionReturningUnnamed: 'instruction',
     openingReturningNamed: 'opening', instructionReturningNamed: 'instruction',
     contextBusiness: 'business', contextGeneral: 'general', contextDating: 'dating',
-    foundationScenarios: { phoneConsent: { greeting: `Greeting ${revision}` } }
+    foundationScenarios: {
+      phoneFirst: { greeting: 'Hi {{user_name}}.', instruction: 'Answer introduction requests plainly.' },
+      phoneConsent: { greeting: `Greeting ${revision}`, instruction: 'Give time to read.' }
+    }
   });
   const published = revision => Response.json({ agentKey: 'DORIAN', environment: 'dev', revision, config: config(revision) });
   let respond = () => published(1);
@@ -97,6 +100,32 @@ test('publish sync saves new wording before acknowledgement and protects it agai
   // These are the same readers used by call initiation.
   assert.equal((await readPublishedDorianConfigSnapshot(agentId)).revision, 2);
   assert.equal((await readFoundationDorianScenarios(agentId)).scenarios.phoneConsent.greeting, 'Greeting 2');
+
+  const preview = (provider = agentId, bearer = token) => {
+    const url = new URL('https://dev.example.test/');
+    url.searchParams.set('preview_agent_id', provider);
+    return GET({ url, request: new Request(url, { headers: { authorization: `Bearer ${bearer}` } }) });
+  };
+  assert.equal((await preview(agentId, 'invalid')).status, 401);
+  assert.equal((await preview('agent_unassigned')).status, 404);
+  const shown = await (await preview()).json();
+  assert.equal(shown.revision, 2);
+  const [first,, consent] = shown.scenarios;
+  assert.equal(first.greeting, 'Hi Alex.');
+  assert.equal(first.guidanceSource, 'console');
+  assert.match(first.fixedRules, /Do not promise a match/);
+  assert.doesNotMatch(first.instruction, /network is still in its early stages/);
+  const { foundationCallInitiation } = await vite.ssrLoadModule('/src/lib/server/integrations/elevenlabs/foundationCallContext.ts');
+  const call = foundationCallInitiation({
+    name: 'Alex', channel: 'TELEPHONE', returning: false,
+    copy: config(2).foundationScenarios.phoneFirst, topics: [], lastCallAt: '', lastCallSummary: ''
+  });
+  assert.equal(first.instruction, call.dynamicVariables.call_instruction);
+  assert.equal(first.context, call.dynamicVariables.call_context);
+  assert.equal(consent.greeting, 'Greeting 2');
+  assert.equal(consent.instruction, consent.fixedRules + ' ' + consent.guidance);
+  assert.deepEqual((await (await preview('agent_test_browser')).json()).scenarios.map(row => row.label),
+    ['First call', 'Returning call']);
 
   const { promise: started, resolve: markStarted } = Promise.withResolvers();
   const { promise: delayed, resolve: release } = Promise.withResolvers();

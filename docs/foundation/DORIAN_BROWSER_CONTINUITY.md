@@ -48,7 +48,7 @@ Call purpose: {{call_context}}
 Account display name: {{user_name}}
 Continuity status: {{continuity_status}}
 Terms status: {{relish_terms_status}}
-Approved private understanding: {{memory_and_identity_context}}
+Approved private understanding: {{living_understanding}}
 Last saved call time (UTC): {{last_call_at}}
 Partial last-call recap: {{last_call_summary}}
 ```
@@ -67,3 +67,5 @@ Verify a first and returning call and owner review on production. This change ad
 ## Measuring call startup
 
 The Talk to Dorian screen preloads the ElevenLabs browser library on mount. The call request and microphone activation still require a tap. After the first speaking event, look for `[Relish Dorian startup]` in the browser console. It reports tap to token response (including Relish call setup), token response to connection, and connection to the first SDK speaking event. The speaking event approximates when the greeting starts. Compare fresh and repeat visits on the same device and network. No new Prisma migration or configuration is required.
+
+Foundation phone and app agents use `living_understanding` for startup recall. The older shared-agent integrations retain their existing variable contracts.

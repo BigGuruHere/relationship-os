@@ -1217,7 +1217,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		];
 		for (const launchContext of [phoneContext, context]) {
 			assert.deepEqual(JSON.parse(launchContext.living_understanding), expectedMemory);
-			assert.deepEqual(JSON.parse(launchContext.memory_and_identity_context), expectedMemory);
+			assert.ok(!Object.hasOwn(launchContext, 'memory_and_identity_context'));
 			assert.equal(launchContext.last_call_summary, '');
 		}
 		// Current recall has moved on, while v1 and its exact source evidence remain inspectable.

@@ -26,6 +26,17 @@ test('valid participant response satisfies required tool and compatibility varia
   });
 });
 
+test('Foundation phone sends only the living understanding and defaults it to empty on held calls', () => {
+  const memory = JSON.stringify([{ title: 'Follow-up', prose: 'Prefers mornings.' }]);
+  const vars = finishDorianInitiationData(envelope(token, { living_understanding: memory }), 'PARTICIPANT', 'FOUNDATION').dynamic_variables;
+  assert.equal(vars.living_understanding, memory);
+  assert.ok(!Object.hasOwn(vars, 'memory_and_identity_context'));
+
+  const held = finishDorianInitiationData(envelope('PROCESSING_NO_SESSION'), 'PROCESSING_ONLY', 'FOUNDATION');
+  assert.equal(held.dynamic_variables.living_understanding, '[]');
+  assert.ok(!Object.hasOwn(held.dynamic_variables, 'memory_and_identity_context'));
+});
+
 test('valid browser response requires a server-issued participant session', () => {
   assert.equal(finishDorianInitiationData(envelope(token), 'BROWSER').dynamic_variables.relish_network_session, token);
   assert.throws(() => finishDorianInitiationData(envelope('PROCESSING_NO_SESSION'), 'BROWSER'));
@@ -69,7 +80,7 @@ test('initiation has no external Telnyx or Agent Management refresh wait', () =>
   assert.doesNotMatch(initiation, /await fetchPublishedDorianConfig/);
   assert.match(initiation, /await enqueueCurrentPolicySms/);
   assert.match(initiation, /readPublishedDorianConfigSnapshot/);
-  assert.match(initiation, /finishDorianInitiationData\(payload, mode\)/);
+  assert.match(initiation, /finishDorianInitiationData\(payload, mode, profile\)/);
   assert.match(initiation, /elapsedMs/);
 });
 

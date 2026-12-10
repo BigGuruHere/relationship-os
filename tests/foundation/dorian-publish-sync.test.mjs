@@ -51,8 +51,13 @@ test('publish sync saves new wording before acknowledgement and protects it agai
   });
   ({ prisma } = await vite.ssrLoadModule('/src/lib/db.ts'));
   const { POST } = await vite.ssrLoadModule('/src/routes/api/internal/agent-management/dorian/deployment/+server.ts');
-  const { fetchPublishedDorianConfig, readPublishedDorianConfigSnapshot, readFoundationDorianScenarios } =
+  const { fetchPublishedDorianConfig, readPublishedDorianConfigSnapshot, readFoundationDorianScenarios, foundationDorianWordingAgentIds } =
     await vite.ssrLoadModule('/src/lib/server/integrations/elevenlabs/dorianControlPlane.ts');
+
+  assert.deepEqual(foundationDorianWordingAgentIds(), ['agent_test_browser', agentId]);
+  process.env.RELISH_FOUNDATION_DORIAN_CONSOLE = 'NO';
+  assert.deepEqual(foundationDorianWordingAgentIds(), []);
+  process.env.RELISH_FOUNDATION_DORIAN_CONSOLE = 'YES';
 
   const config = revision => ({
     agentId, personaInstruction: 'persona',

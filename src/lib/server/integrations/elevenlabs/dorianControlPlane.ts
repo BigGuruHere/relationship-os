@@ -361,12 +361,17 @@ function foundationConsoleTargets() {
   return targets;
 }
 
+// Advertise only provider IDs eligible for wording sync on this deployment.
+export function foundationDorianWordingAgentIds(): string[] {
+  return [...new Set(foundationConsoleTargets().map(target => target.agentId))];
+}
+
 // The notification only identifies a revision. Relish reads its contents over
 // the existing authenticated Console API and acknowledges the saved revision.
 export async function syncPublishedFoundationDorianRevision(environment: unknown, agentId: unknown, revision: number) {
   if (!foundationConsoleEnabled()) return { error: 'FOUNDATION_CONSOLE_DISABLED', status: 503 } as const;
   if (environment !== runtimeEnvironment()) return { error: 'ENVIRONMENT_MISMATCH', status: 409 } as const;
-  if (typeof agentId !== 'string' || !foundationConsoleTargets().some(target => target.agentId === agentId))
+  if (typeof agentId !== 'string' || !foundationDorianWordingAgentIds().includes(agentId))
     return { error: 'AGENT_NOT_CONFIGURED', status: 409 } as const;
 
   const saved = await fetchPublishedDorianConfig(agentId, { background: true, minimumRevision: revision });

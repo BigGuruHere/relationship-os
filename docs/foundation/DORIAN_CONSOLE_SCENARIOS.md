@@ -4,7 +4,7 @@ Agent Management owns the operator-edited greeting, context and instructions for
 
 Publish shared first and returning copy on the environment's configured browser agent in Agent Management. The telephone agent inherits that copy field by field and can override it in its own published revision. On each agent, the channel-specific fields take precedence over the shared scenario values. Blank fields fall through to the next applicable setting or built-in wording. An explicit server-selected call purpose takes priority over console copy.
 
-The console stores copy in the existing per-agent revisions. Use distinct provider agent IDs for DEV and PROD. In the console, pick a revision in **Compare Foundation scenario wording** to see saved edits and the selected agent's field inheritance with a sample name. Copy an earlier revision into a draft and publish it to restore it. No reset or migration is needed in either repository.
+The console stores copy in the existing per-agent revisions. Use distinct provider agent IDs for DEV and PROD. In the console, pick a revision in **Compare Foundation scenario wording** to see saved edits and the selected agent's field inheritance with a sample name. Load an earlier revision into the editor and publish it to restore the wording. No reset or migration is needed in either repository.
 
 ## Enable on DEV
 
@@ -21,6 +21,6 @@ With event dispatch enabled, Relish refreshes snapshots at startup and on call a
 
 ## Publish and confirm a revision
 
-After deploying the companion updates to Relish and Agent Management, select the target environment on **Publish revision**. The Console commits the revision and then uses its existing per-environment Relish deployment URL and registration token to request a sync. Relish checks the environment and configured Foundation agent and fetches the wording using its existing Console read token. The Console confirms the revision Relish saved. New calls can use it immediately once confirmed.
+After deploying the companion updates, edit the wording and click **Publish revision**. The Console uses the managed route or the one Relish environment reporting that provider agent as configured for wording. Relish reads and saves the revision through its existing authenticated Console API. New calls can use it as soon as the Console confirms the save.
 
-Use **Sync published revision** if sync was unconfirmed or if the revision was published before the update. This retries delivery without creating a revision. **Publish only** keeps the existing standalone publishing workflow. Call start continues to read the saved snapshot. No new settings or migration are required. Roll out the Relish receiver in each target environment before the Console update. Rollback is compatible with the existing background refresh.
+If the Console cannot verify one target or sync fails, the revision is still published in Agent Management. **Retry sync** retries delivery without creating another revision. Call start continues to read the saved snapshot. No new settings or migration are required. Roll out the Relish metadata update before the Console update to support agents without managed routes. Rollback is compatible with background refresh.

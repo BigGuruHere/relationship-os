@@ -6,6 +6,8 @@ import type { RequestHandler } from './$types';
 import { readDorianDeploymentRegistration, registerDorianDeployment, replaceDorianDeployment, retireDorianDeployment,
   DorianRegistrationConflict } from '$lib/server/integrations/elevenlabs/dorianDeploymentRegistry';
 
+import { syncPublishedFoundationDorianRevision } from '$lib/server/integrations/elevenlabs/dorianControlPlane';
+
 const NO_STORE={'cache-control':'no-store'};
 function authorized(header:string|null) {
   const token=process.env.RELISH_DORIAN_DEPLOYMENT_REGISTRATION_TOKEN;
@@ -34,6 +36,19 @@ export const POST:RequestHandler=async({request})=>{
   try{const raw=await request.text();if(raw.length>3000)throw Error('size');const v=JSON.parse(raw);if(!v||typeof v!=='object'||Array.isArray(v))throw Error('shape');body=v;}
   catch{return json({error:'INVALID_REQUEST'},{status:400,headers:NO_STORE});}
   const operation = body.operation ?? 'REGISTER';
+  if (operation === 'SYNC_PUBLISHED_REVISION') {
+    const { environment, agentId, revision } = body;
+    if (body.confirm !== operation || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1)
+      return json({error:'INVALID_REVISION_REQUEST'}, {status:400,headers:NO_STORE});
+    try {
+      const result = await syncPublishedFoundationDorianRevision(environment, agentId, revision);
+      if (result.status !== 'SYNCED') return json({error:result.error},{status:result.status,headers:NO_STORE});
+      return json(result,{headers:NO_STORE});
+    } catch (error) {
+      console.warn('[dorian-config] Published revision sync failed', { name: error instanceof Error ? error.name : 'UNKNOWN' });
+      return json({error:'REVISION_SYNC_UNAVAILABLE'},{status:503,headers:NO_STORE});
+    }
+  }
   if (!['REGISTER', 'REPLACE', 'RETIRE'].some(value => value === operation))
     return json({error:'INVALID_OPERATION'},{status:400,headers:NO_STORE});
   if(body.confirm !== operation)

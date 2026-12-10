@@ -45,6 +45,6 @@ test('direct phone gets participant General/default, invitation gets verified pa
 test('registration API requires dedicated bearer and explicit confirmation',()=>{
   const route=read('src/routes/api/internal/agent-management/dorian/deployment/+server.ts');
   assert.match(route,/RELISH_DORIAN_DEPLOYMENT_REGISTRATION_TOKEN/);
-  assert.match(route,/body\.confirm!==\(replacing\?'REPLACE':'REGISTER'\)/);
+  assert.match(route,/if\(body\.confirm !== operation\)\s*return json\(\{error:'EXPLICIT_CONFIRMATION_REQUIRED'/);
   assert.match(route,/timingSafeEqual/);
 });

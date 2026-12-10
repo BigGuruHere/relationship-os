@@ -13,7 +13,8 @@ test('standalone management, with a dedicated Relish published-config snapshot',
  assert.ok(!existsSync(new URL('../../control-plane/src/server.mjs',import.meta.url)));
  assert.match(get('prisma/schema.prisma'), /model DorianAgentConfigSnapshot/);
  assert.match(resolver, /dorianAgentConfigSnapshot\.findUnique/);
- assert.match(resolver, /dorianAgentConfigSnapshot\.upsert/);
+ assert.match(resolver, /dorianAgentConfigSnapshot\.createMany/);
+ assert.match(resolver, /revision: \{ lt: revision \}/);
  assert.match(resolver, /Management unavailable; using verified/);
 });
 test('required runtime env is explicit, version and audience checked',()=>{

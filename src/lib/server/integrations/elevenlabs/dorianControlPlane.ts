@@ -83,7 +83,7 @@ const safeContext = (domainKey: string): Domain => {
 // A fresh installation with no snapshot fails explicitly until first sync.
 export async function fetchPublishedDorianConfig(
   providerAgentId?: string,
-  { background = false }: { background?: boolean } = {}
+  { background = false, minimumRevision }: { background?: boolean; minimumRevision?: number } = {}
 ): Promise<{revision:number; config:ControlConfig} | null> {
   if (process.env.RELISH_CONTROL_PLANE_ENABLED === 'NO') return null;
   if (process.env.RELISH_CONTROL_PLANE_ENABLED !== 'YES') {
@@ -116,9 +116,11 @@ export async function fetchPublishedDorianConfig(
     revision: snapshot.revision,
     config: mandatoryConfig(snapshot.content)
   } : null;
-  if (validatedSnapshot && snapshot &&
-      Date.now() - snapshot.fetchedAt.getTime() < refreshSeconds * 1000) {
-    return validatedSnapshot;
+  if (validatedSnapshot && snapshot) {
+    const isCurrent = minimumRevision === undefined
+      ? Date.now() - snapshot.fetchedAt.getTime() < refreshSeconds * 1000
+      : snapshot.revision >= minimumRevision;
+    if (isCurrent) return validatedSnapshot;
   }
   const url = new URL('/api/v1/agents/DORIAN/config', origin);
   url.searchParams.set('env', environment);
@@ -172,22 +174,37 @@ export async function fetchPublishedDorianConfig(
     throw new Error('[Relish control plane] Published revision went backwards unexpectedly.');
   }
   const config = mandatoryConfig(payload.config);
-  if(providerAgentId && config.agentId !== providerAgentId)throw new Error('[Relish control plane] Provider ID not matched by the selected published agent.');
-  // Reject same-revision mutation: published content is immutable. Restoring
-  // a previous version always creates a *new* numbered revision centrally.
-  if (validatedSnapshot && payload.revision === validatedSnapshot.revision &&
-      !sameConfigContent(config, validatedSnapshot.config)) {
-    throw new Error('[Relish control plane] Content changed without a new published revision.');
-  }
-  // Prisma's JSON input expects a JSON-compatible object, not a TypeScript
-  // domain interface; validate first and materialise a plain JSON value.
+  if (providerAgentId && config.agentId !== providerAgentId)
+    throw new Error('[Relish control plane] Provider ID not matched by the selected published agent.');
+
+  // A background request may finish after a publish-triggered refresh. Guard
+  // writes by revision so a late response cannot replace the newer wording.
+  const { revision } = payload;
   const storedContent = JSON.parse(JSON.stringify(config));
-  await prisma.dorianAgentConfigSnapshot.upsert({
-    where: { environment_agentKey: { environment, agentKey:cacheKey } },
-    create: { environment, agentKey:cacheKey, revision:payload.revision, content:storedContent, fetchedAt:new Date() },
-    update: { revision:payload.revision, content:storedContent, fetchedAt:new Date() }
+  const fetchedAt = new Date();
+  if (!snapshot) {
+    await prisma.dorianAgentConfigSnapshot.createMany({
+      data: { environment, agentKey: cacheKey, revision, content: storedContent, fetchedAt },
+      skipDuplicates: true
+    });
+  }
+  await prisma.dorianAgentConfigSnapshot.updateMany({
+    where: { environment, agentKey: cacheKey, revision: { lt: revision } },
+    data: { revision, content: storedContent, fetchedAt }
   });
-  return { revision:payload.revision, config };
+  const saved = await prisma.dorianAgentConfigSnapshot.findUniqueOrThrow({
+    where: { environment_agentKey: { environment, agentKey: cacheKey } }
+  });
+  const savedConfig = mandatoryConfig(saved.content);
+  if (saved.revision === revision) {
+    if (!sameConfigContent(config, savedConfig))
+      throw new Error('[Relish control plane] Content changed without a new published revision.');
+    await prisma.dorianAgentConfigSnapshot.updateMany({
+      where: { environment, agentKey: cacheKey, revision, fetchedAt: { lt: fetchedAt } },
+      data: { fetchedAt }
+    });
+  }
+  return { revision: saved.revision, config: savedConfig };
 }
 
 // Stage 8.22.4: inbound initiation is never permitted to wait for Agent
@@ -342,6 +359,19 @@ function foundationConsoleTargets() {
   if (browserAgent) targets.push({ channel: 'browser', agentId: browserAgent });
   if (phoneAgent) targets.push({ channel: 'phone', agentId: phoneAgent });
   return targets;
+}
+
+// The notification only identifies a revision. Relish reads its contents over
+// the existing authenticated Console API and acknowledges the saved revision.
+export async function syncPublishedFoundationDorianRevision(environment: unknown, agentId: unknown, revision: number) {
+  if (!foundationConsoleEnabled()) return { error: 'FOUNDATION_CONSOLE_DISABLED', status: 503 } as const;
+  if (environment !== runtimeEnvironment()) return { error: 'ENVIRONMENT_MISMATCH', status: 409 } as const;
+  if (typeof agentId !== 'string' || !foundationConsoleTargets().some(target => target.agentId === agentId))
+    return { error: 'AGENT_NOT_CONFIGURED', status: 409 } as const;
+
+  const saved = await fetchPublishedDorianConfig(agentId, { background: true, minimumRevision: revision });
+  if (!saved || saved.revision < revision) return { error: 'REVISION_NOT_SAVED', status: 503 } as const;
+  return { status: 'SYNCED', environment, agentId, revision: saved.revision } as const;
 }
 
 // Resolve the browser and phone IDs from Foundation's own deployment config.

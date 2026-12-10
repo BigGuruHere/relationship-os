@@ -240,6 +240,8 @@ Foundation Dorian production access uses the existing feature switch and canonic
 
 - **Console refresh follow-up:** On `codex/dorian-console-refresh`, background sync allows up to 10 seconds for the Console request and distinguishes timeouts from connection failures when falling back. Validate that initiation reads the cached revision and that a later hosted call uses new wording after a successful refresh. Hosted verification is pending. No migration. Roll back by reverting the change.
 
+- **Publish-triggered wording sync:** On `fix/dorian-publish-sync`, the Console asks the selected Relish environment to save the published revision and confirms delivery. Acceptance covers bypassing the freshness interval, environment/agent isolation, and an older refresh racing a newer revision. Verify the first hosted call after confirmation uses the wording. No migration. Revert the paired changes to return to background-only refresh.
+
 - **Phone policy follow-up:** `feature/dorian-phone-policy` adds a configurable separate Dorian Kreed policy to the existing Foundation telephone SMS and consent flow. It reuses the account, queue and acceptance tables. No migration. Verify the public policy pages before setting the version, then test the SMS and both channels on hosted DEV. [Telephone setup](DORIAN_TELEPHONE_CONTINUITY.md#hosted-dev-setup)
 
 - **Backlog and stage register:** Implemented on `feature/dorian-phone-first` for review. Follow-up to PR #101. Direct calls, voice terms, return recall and verified app activation share Foundation account ownership.

@@ -81,7 +81,10 @@ const safeContext = (domainKey: string): Domain => {
 // outages. This is NOT a silent default: it uses only a published configuration
 // successfully authenticated, validated and saved on an earlier request.
 // A fresh installation with no snapshot fails explicitly until first sync.
-export async function fetchPublishedDorianConfig(providerAgentId?:string): Promise<{revision:number; config:ControlConfig} | null> {
+export async function fetchPublishedDorianConfig(
+  providerAgentId?: string,
+  { background = false }: { background?: boolean } = {}
+): Promise<{revision:number; config:ControlConfig} | null> {
   if (process.env.RELISH_CONTROL_PLANE_ENABLED === 'NO') return null;
   if (process.env.RELISH_CONTROL_PLANE_ENABLED !== 'YES') {
     throw new Error('[Relish control plane] RELISH_CONTROL_PLANE_ENABLED must be YES or NO.');
@@ -120,17 +123,23 @@ export async function fetchPublishedDorianConfig(providerAgentId?:string): Promi
   const url = new URL('/api/v1/agents/DORIAN/config', origin);
   url.searchParams.set('env', environment);
   if(providerAgentId) url.searchParams.set('agent_id',providerAgentId);
+  // Background sync can wait longer for a slow Console without delaying calls.
+  const timeoutMs = validatedSnapshot && !background ? 1800 : 10000;
+  const signal = AbortSignal.timeout(timeoutMs);
   let response: Response;
   try {
     response = await fetch(url, {
       method:'GET', headers:{ Authorization:`Bearer ${token}` },
-      cache:'no-store', signal:AbortSignal.timeout(validatedSnapshot ? 1800 : 10000)
+      cache:'no-store', signal
     });
   } catch {
+    // Keep URLs, credentials and provider error bodies out of operational logs.
+    const reason = signal.aborted ? 'TIMEOUT' : 'CONNECTION_ERROR';
     if (validatedSnapshot) {
-      console.warn(`[Relish control plane] Management unavailable; using verified ${environment} revision ${validatedSnapshot.revision}.`);
+      console.warn(`[Relish control plane] Management unavailable; using verified ${environment} revision ${validatedSnapshot.revision}.`, { reason, timeoutMs });
       return validatedSnapshot;
     }
+    console.warn('[Relish control plane] Management unavailable with no verified revision.', { environment, reason, timeoutMs });
     throw new Error('[Relish control plane] No verified published configuration; management is unavailable.');
   }
   // Auth failures must NOT be disguised as an ordinary service outage.
@@ -319,7 +328,7 @@ export async function syncActiveDorianConfigSnapshots(): Promise<number> {
     if (!item.providerAgentIdEnc) continue;
     const id = decrypt(item.providerAgentIdEnc, 'agentProviderBinding.providerAgentId');
     if (foundationIds.includes(id)) continue; // Its Foundation worker owns refresh.
-    await fetchPublishedDorianConfig(id);
+    await fetchPublishedDorianConfig(id, { background: true });
     synced++;
   }
   return synced;
@@ -339,7 +348,9 @@ function foundationConsoleTargets() {
 export async function syncFoundationDorianConfigSnapshots(): Promise<number> {
   // One unpublished agent must not block refresh of the other agents.
   const targets = foundationConsoleTargets();
-  const results = await Promise.allSettled(targets.map(({ agentId }) => fetchPublishedDorianConfig(agentId)));
+  const results = await Promise.allSettled(
+    targets.map(({ agentId }) => fetchPublishedDorianConfig(agentId, { background: true }))
+  );
   results.forEach((result, index) => {
     if (result.status === 'rejected') {
       console.warn('[Dorian Foundation] Agent snapshot refresh failed', {

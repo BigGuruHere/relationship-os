@@ -6,7 +6,7 @@ import type { RequestHandler } from './$types';
 import { readDorianDeploymentRegistration, registerDorianDeployment, replaceDorianDeployment, retireDorianDeployment,
   DorianRegistrationConflict } from '$lib/server/integrations/elevenlabs/dorianDeploymentRegistry';
 
-import { syncPublishedFoundationDorianRevision } from '$lib/server/integrations/elevenlabs/dorianControlPlane';
+import { foundationDorianWordingAgentIds, syncPublishedFoundationDorianRevision } from '$lib/server/integrations/elevenlabs/dorianControlPlane';
 
 const NO_STORE={'cache-control':'no-store'};
 function authorized(header:string|null) {
@@ -24,7 +24,10 @@ function gate(header:string|null) {
 export const GET:RequestHandler=async({request})=>{
   const rejected=gate(request.headers.get('authorization'));
   if(rejected)return rejected;
-  try{return json(await readDorianDeploymentRegistration(),{headers:NO_STORE});}
+  try {
+    const registration = await readDorianDeploymentRegistration();
+    return json({ ...registration, wordingAgentIds: foundationDorianWordingAgentIds() }, { headers: NO_STORE });
+  }
   catch(error){console.error('[dorian-registration] status failed',error instanceof Error?error.name:'UNKNOWN');return json({error:'REGISTRATION_UNAVAILABLE'},{status:503,headers:NO_STORE});}
 };
 export const POST:RequestHandler=async({request})=>{

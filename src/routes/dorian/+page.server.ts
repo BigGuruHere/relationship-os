@@ -3,9 +3,9 @@ import { error, fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { callerHasAcceptedCurrentTerms, currentRelishPolicy, recordRelishBrowserPolicyAcceptance } from '$lib/server/core/relishCallPolicy';
 import { accountDomain } from '$lib/server/foundation/provisioning';
-import { dorianProcessingMessage, foundationDorianAgent, foundationDorianAvailable } from '$lib/server/foundation/dorianCallConfig';
+import { foundationDorianAgent, foundationDorianAvailable } from '$lib/server/foundation/dorianCallConfig';
 import { dorianBrowserSession } from '$lib/server/foundation/dorianCallSession';
-import { dorianCallProcessing, DorianCallProcessing, prepareDorianCall, registerDorianCall } from '$lib/server/foundation/dorianCalls';
+import { dorianCallProcessing, DorianCallProcessing, prepareDorianCall, readDorianWebProcessingMessage, registerDorianCall } from '$lib/server/foundation/dorianCalls';
 import { resolveFoundationAccess } from '$lib/server/foundation/policy';
 import { issueDorianWebToken } from '$lib/server/integrations/elevenlabs/webToken';
 
@@ -46,7 +46,7 @@ export const actions: Actions = {
 			}
 			const access = await resolveFoundationAccess(locals, 'READ');
 			if (await dorianCallProcessing(prisma, userId, access.vaultId, access.epoch))
-				return fail(409, { error: dorianProcessingMessage });
+				return fail(409, { error: await readDorianWebProcessingMessage(access) });
 			const issued = await issueDorianWebToken(agentId, fetch);
 			if (!('token' in issued)) return issued;
 			if (!issued.conversationId) return fail(502, { error: 'Dorian could not start the conversation.' });
@@ -63,7 +63,7 @@ export const actions: Actions = {
 				}
 			} };
 		} catch (cause) {
-			if (cause instanceof DorianCallProcessing) return fail(409, { error: dorianProcessingMessage });
+			if (cause instanceof DorianCallProcessing) return fail(409, { error: cause.message });
 			return fail(503, { error: 'Dorian could not start the conversation. Try again.' });
 		}
 	}

@@ -246,6 +246,8 @@ Foundation Dorian production access uses the existing feature switch and canonic
 
 - **Preferred name follow-up:** On `fix/foundation-preferred-name`, the existing ElevenLabs name tool supports consented Foundation telephone and browser sessions. The private encrypted self record retains the preference after app activation. Validate phone-only and browser capture, rejected mismatched sessions, consent gating, and subsequent recall. No migration. Reverting the change restores profile-only greetings. Hosted verification is pending.
 
+- **Processing notice follow-up:** On `fix/dorian-friendly-processing`, use a softer message for phone and app waits. The private greeting name is used in the app and for a verified phone channel. Acceptance checks the pending and verified phone notices, the app message, and absent recall on held calls. No migration. Hosted verification is pending.
+
 - **Phone policy follow-up:** `feature/dorian-phone-policy` adds a configurable separate Dorian Kreed policy to the existing Foundation telephone SMS and consent flow. It reuses the account, queue and acceptance tables. No migration. Verify the public policy pages before setting the version, then test the SMS and both channels on hosted DEV. [Telephone setup](DORIAN_TELEPHONE_CONTINUITY.md#hosted-dev-setup)
 
 - **Backlog and stage register:** Implemented on `feature/dorian-phone-first` for review. Follow-up to PR #101. Direct calls, voice terms, return recall and verified app activation share Foundation account ownership.

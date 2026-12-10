@@ -27,10 +27,10 @@ export function finishDorianInitiationData(payload, mode, profile = 'LEGACY') {
   }
   // A generic object has been structurally validated; individual values are
   // still untrusted and must pass the scalar/credential checks below.
-  /** @type {Record<string, unknown>} */
   // Supply the memory variable expected by the selected agent even when recall
   // is gated. Foundation prompts use one field, including on held calls.
   const recallDefault = profile === 'FOUNDATION' ? { living_understanding: '[]' } : { memory_and_identity_context: '' };
+  /** @type {Record<string, unknown>} */
   const vars = { ...contractDefaults, ...recallDefault, .../** @type {Record<string, unknown>} */ (payload.dynamic_variables) };
   for (const [key, value] of Object.entries(vars)) {
     if (value === null || value === undefined || !['string', 'number', 'boolean'].includes(typeof value)) {

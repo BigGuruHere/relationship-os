@@ -33,3 +33,9 @@ On the signup page, callers choose **Activate app access**, enter their mobile a
 Apply `20261124020000_dorian_phone_first` after the telephone continuity migration. The phone-first flag defaults off. DEV activation uses the existing exchange database binding and test-mobile allowlist. Production activation of app access uses the existing production exchange target and SMS settings. To roll back intake, turn off `RELISH_DORIAN_PHONE_FIRST` and retain the migration and stored records. Existing SMS invitations and callbacks still use their current workflow.
 
 For hosted verification, call from a new DEV-approved mobile, decline terms once and then accept on a fresh call. Complete a call, approve an LU topic and call again. Confirm recall, then activate app access from signup using the SMS code. Verify the signed-in account has the same terms and recall, and that wrong codes and codes submitted in another browser are denied. Repeat with a verified existing account and a withheld number.
+
+## Preferred names
+
+Configure the ElevenLabs save-preferred-name tool to use the existing Relish endpoint and bearer credential. Send the system conversation ID, the Relish-issued `relish_network_session`, and the name the participant asked to be called. The Foundation endpoint accepts active phone and browser calls with current consent, including callers whose app access is pending. It stores the preference in the encrypted private self record, independently of the public profile.
+
+Later calls use the preferred name in `user_name`, falling back to the first word of the existing profile display name. Foundation greetings support both `{{user_name}}` and the existing `{{name}}` syntax. A verified phone caller can receive a named renewal greeting. An unverified caller awaiting terms receives the generic greeting. The phone-only preference remains on the same account when that caller activates app access.

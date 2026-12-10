@@ -47,9 +47,15 @@ export function inheritFoundationScenarios(shared: FoundationScenarios, agent: F
   return scenarios;
 }
 
+// Resolve greeting placeholders before provider initiation so unknown callers
+// never leave a missing name variable in the first message.
+export function renderDorianGreeting(greeting: string | undefined, name: string) {
+  return greeting?.replace(/\{\{\s*(?:name|user_name)\s*\}\}/g, () => name || 'there');
+}
+
 export function phoneConsentCopy(copy?: FoundationScenarioCopy) {
   // Editable wording cannot remove the server's consent rules or imply
-  // delivery. This branch receives no personalisation or private context.
+  // delivery. No call history or private understanding is included here.
   const instruction = copy?.instruction
     ? 'Ask for explicit agreement to the current terms and privacy policy before substantive conversation. Use the SMS status to describe delivery accurately. Wait for the acceptance tool to return ACCEPTED before continuing. ' + copy.instruction
     : undefined;

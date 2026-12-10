@@ -1,4 +1,4 @@
-import type { FoundationScenarioCopy } from './foundationScenarioCopy';
+import { renderDorianGreeting, type FoundationScenarioCopy } from './foundationScenarioCopy';
 
 // Select a purpose in server code so changing the conversation objective cannot
 // change what Relish authorises for identity, consent or memory.
@@ -10,10 +10,17 @@ const defaultPurpose = {
 
 export type FoundationCallPurpose = typeof defaultPurpose;
 
+export function dorianGreetingName({ name, preferredName }: { name: string; preferredName?: string }) {
+  if (preferredName) return preferredName;
+  const label = name.replace(/[\r\n\t]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+  return ['New Relish user', 'Me', 'Telephone caller'].includes(label) ? '' : label.split(' ')[0];
+}
+
 // Pure provider adapter: callers must resolve identity, consent and eligible memory first.
 // Retain the established variable names so the dedicated agent can reuse its prompt.
 export function foundationCallInitiation(input: {
   name: string;
+  preferredName?: string;
   topics: { title: string; prose: string }[];
   returning: boolean;
   lastCallAt: string;
@@ -25,9 +32,7 @@ export function foundationCallInitiation(input: {
 }) {
   const purpose = input.purpose ?? defaultPurpose;
   const telephone = input.channel === 'TELEPHONE';
-  const label = input.name.replace(/[\r\n\t]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
-  // Foundation supplies a display name. Use its first word as the greeting name.
-  const name = label === 'New Relish user' || label === 'Me' ? '' : label.split(' ')[0];
+  const name = dorianGreetingName(input);
   const memory = JSON.stringify(input.topics.slice(-12).map(topic => ({
     title: topic.title.slice(0, 200), prose: topic.prose.slice(0, 600)
   })));
@@ -47,7 +52,7 @@ export function foundationCallInitiation(input: {
   ].filter(Boolean).join(' ');
   const greeting = name ? 'Hi ' + name + '. ' : 'Hi there. ';
   return {
-    firstMessage: (!input.purpose && input.copy?.greeting?.replaceAll('{{name}}', () => name || 'there')) || greeting + (input.returning
+    firstMessage: (!input.purpose && renderDorianGreeting(input.copy?.greeting, name)) || greeting + (input.returning
       ? 'Good to speak with you again. '
       : "I'm Dorian, your AI conversation partner. ") + purpose.openingQuestion,
     dynamicVariables: {

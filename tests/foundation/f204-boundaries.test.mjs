@@ -37,6 +37,7 @@ test('only reviewed modules may establish foundation authority or construct an O
 								'src/lib/server/foundation/exchangeClaims.ts',
 								'src/lib/server/foundation/exchangePrivacy.ts',
                                 'src/lib/server/foundation/accountChannels.ts',
+								'src/lib/server/foundation/dorianPreferredName.ts',
                                 'src/lib/server/foundation/exchangeBudget.ts'
 							].includes(file),
 							file
@@ -59,9 +60,9 @@ test('only reviewed modules may establish foundation authority or construct an O
                         ensureSubmittedChannel:['accountChannels','exchangeClaims'],
                         currentSubmittedProof:['exchangeClaims'],
 						lockActiveFoundationRoot: ['exchangeAuthority'],
-						withDorianTelephoneAccount: ['accountChannels', 'dorianTelephone'],
+						withDorianCallAccount: ['accountChannels', 'dorianTelephone', 'dorianPreferredName'],
 						resolveDorianTelephoneCaller: ['dorianTelephone'],
-						dorianTelephoneMobile: ['dorianTelephone'],
+						dorianTelephoneMobile: ['dorianTelephone', 'dorianPreferredName'],
 						provisionDorianPhoneFirstAccount: ['accountChannels'],
 						issueCapturedExchange: ['capture'],
 						removeExchangeDependencies: ['privacyOperations']

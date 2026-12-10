@@ -8,7 +8,7 @@ test('rotation is explicit, owner-scoped, and requires matching previous binding
   assert.match(registry,/previousBindingId/);
   assert.match(registry,/active\.length!==1/);
   assert.match(registry,/agentDefinition\.findUnique/);
-  assert.match(endpoint,/body.operation==='REPLACE'/);
+  assert.match(endpoint,/operation === 'REPLACE'\s*\? await replaceDorianDeployment\(\{ environment, agentId, previousBindingId: body\.previousBindingId \}\)/);
 });
 test('old binding is archived and preserved for historic sessions',()=>{
   assert.match(registry,/isActive:false,validTo:now/);

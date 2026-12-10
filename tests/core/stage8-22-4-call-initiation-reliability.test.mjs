@@ -73,6 +73,16 @@ test('initiation has no external Telnyx or Agent Management refresh wait', () =>
   assert.match(initiation, /elapsedMs/);
 });
 
+test('snapshot refresh gives background sync time without extending cached call-path requests', () => {
+  const consoleConfig = read('src/lib/server/integrations/elevenlabs/dorianControlPlane.ts');
+  assert.match(consoleConfig, /validatedSnapshot && !background \? 1800 : 10000/);
+  assert.match(consoleConfig, /AbortSignal\.timeout\(timeoutMs\)/);
+  assert.match(consoleConfig, /signal\.aborted \? 'TIMEOUT' : 'CONNECTION_ERROR'/);
+  assert.match(consoleConfig, /fetchPublishedDorianConfig\(id, \{ background: true \}\)/);
+  assert.match(consoleConfig, /fetchPublishedDorianConfig\(agentId, \{ background: true \}\)/);
+  assert.match(consoleConfig, /fetchPublishedDorianConfig\(input\.providerAgentId\)/);
+});
+
 test('participant-session creation never claims IN_CALL', () => {
   const admission = read('src/lib/server/integrations/elevenlabs/phoneOnboarding.ts');
   const start = admission.indexOf("const token = randomBytes(32)");

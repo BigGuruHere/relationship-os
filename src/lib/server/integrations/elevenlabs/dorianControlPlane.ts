@@ -81,7 +81,10 @@ const safeContext = (domainKey: string): Domain => {
 // outages. This is NOT a silent default: it uses only a published configuration
 // successfully authenticated, validated and saved on an earlier request.
 // A fresh installation with no snapshot fails explicitly until first sync.
-export async function fetchPublishedDorianConfig(providerAgentId?:string): Promise<{revision:number; config:ControlConfig} | null> {
+export async function fetchPublishedDorianConfig(
+  providerAgentId?: string,
+  { background = false, minimumRevision }: { background?: boolean; minimumRevision?: number } = {}
+): Promise<{revision:number; config:ControlConfig} | null> {
   if (process.env.RELISH_CONTROL_PLANE_ENABLED === 'NO') return null;
   if (process.env.RELISH_CONTROL_PLANE_ENABLED !== 'YES') {
     throw new Error('[Relish control plane] RELISH_CONTROL_PLANE_ENABLED must be YES or NO.');
@@ -113,24 +116,32 @@ export async function fetchPublishedDorianConfig(providerAgentId?:string): Promi
     revision: snapshot.revision,
     config: mandatoryConfig(snapshot.content)
   } : null;
-  if (validatedSnapshot && snapshot &&
-      Date.now() - snapshot.fetchedAt.getTime() < refreshSeconds * 1000) {
-    return validatedSnapshot;
+  if (validatedSnapshot && snapshot) {
+    const isCurrent = minimumRevision === undefined
+      ? Date.now() - snapshot.fetchedAt.getTime() < refreshSeconds * 1000
+      : snapshot.revision >= minimumRevision;
+    if (isCurrent) return validatedSnapshot;
   }
   const url = new URL('/api/v1/agents/DORIAN/config', origin);
   url.searchParams.set('env', environment);
   if(providerAgentId) url.searchParams.set('agent_id',providerAgentId);
+  // Background sync can wait longer for a slow Console without delaying calls.
+  const timeoutMs = validatedSnapshot && !background ? 1800 : 10000;
+  const signal = AbortSignal.timeout(timeoutMs);
   let response: Response;
   try {
     response = await fetch(url, {
       method:'GET', headers:{ Authorization:`Bearer ${token}` },
-      cache:'no-store', signal:AbortSignal.timeout(validatedSnapshot ? 1800 : 10000)
+      cache:'no-store', signal
     });
   } catch {
+    // Keep URLs, credentials and provider error bodies out of operational logs.
+    const reason = signal.aborted ? 'TIMEOUT' : 'CONNECTION_ERROR';
     if (validatedSnapshot) {
-      console.warn(`[Relish control plane] Management unavailable; using verified ${environment} revision ${validatedSnapshot.revision}.`);
+      console.warn(`[Relish control plane] Management unavailable; using verified ${environment} revision ${validatedSnapshot.revision}.`, { reason, timeoutMs });
       return validatedSnapshot;
     }
+    console.warn('[Relish control plane] Management unavailable with no verified revision.', { environment, reason, timeoutMs });
     throw new Error('[Relish control plane] No verified published configuration; management is unavailable.');
   }
   // Auth failures must NOT be disguised as an ordinary service outage.
@@ -163,22 +174,37 @@ export async function fetchPublishedDorianConfig(providerAgentId?:string): Promi
     throw new Error('[Relish control plane] Published revision went backwards unexpectedly.');
   }
   const config = mandatoryConfig(payload.config);
-  if(providerAgentId && config.agentId !== providerAgentId)throw new Error('[Relish control plane] Provider ID not matched by the selected published agent.');
-  // Reject same-revision mutation: published content is immutable. Restoring
-  // a previous version always creates a *new* numbered revision centrally.
-  if (validatedSnapshot && payload.revision === validatedSnapshot.revision &&
-      !sameConfigContent(config, validatedSnapshot.config)) {
-    throw new Error('[Relish control plane] Content changed without a new published revision.');
-  }
-  // Prisma's JSON input expects a JSON-compatible object, not a TypeScript
-  // domain interface; validate first and materialise a plain JSON value.
+  if (providerAgentId && config.agentId !== providerAgentId)
+    throw new Error('[Relish control plane] Provider ID not matched by the selected published agent.');
+
+  // A background request may finish after a publish-triggered refresh. Guard
+  // writes by revision so a late response cannot replace the newer wording.
+  const { revision } = payload;
   const storedContent = JSON.parse(JSON.stringify(config));
-  await prisma.dorianAgentConfigSnapshot.upsert({
-    where: { environment_agentKey: { environment, agentKey:cacheKey } },
-    create: { environment, agentKey:cacheKey, revision:payload.revision, content:storedContent, fetchedAt:new Date() },
-    update: { revision:payload.revision, content:storedContent, fetchedAt:new Date() }
+  const fetchedAt = new Date();
+  if (!snapshot) {
+    await prisma.dorianAgentConfigSnapshot.createMany({
+      data: { environment, agentKey: cacheKey, revision, content: storedContent, fetchedAt },
+      skipDuplicates: true
+    });
+  }
+  await prisma.dorianAgentConfigSnapshot.updateMany({
+    where: { environment, agentKey: cacheKey, revision: { lt: revision } },
+    data: { revision, content: storedContent, fetchedAt }
   });
-  return { revision:payload.revision, config };
+  const saved = await prisma.dorianAgentConfigSnapshot.findUniqueOrThrow({
+    where: { environment_agentKey: { environment, agentKey: cacheKey } }
+  });
+  const savedConfig = mandatoryConfig(saved.content);
+  if (saved.revision === revision) {
+    if (!sameConfigContent(config, savedConfig))
+      throw new Error('[Relish control plane] Content changed without a new published revision.');
+    await prisma.dorianAgentConfigSnapshot.updateMany({
+      where: { environment, agentKey: cacheKey, revision, fetchedAt: { lt: fetchedAt } },
+      data: { fetchedAt }
+    });
+  }
+  return { revision: saved.revision, config: savedConfig };
 }
 
 // Stage 8.22.4: inbound initiation is never permitted to wait for Agent
@@ -319,7 +345,7 @@ export async function syncActiveDorianConfigSnapshots(): Promise<number> {
     if (!item.providerAgentIdEnc) continue;
     const id = decrypt(item.providerAgentIdEnc, 'agentProviderBinding.providerAgentId');
     if (foundationIds.includes(id)) continue; // Its Foundation worker owns refresh.
-    await fetchPublishedDorianConfig(id);
+    await fetchPublishedDorianConfig(id, { background: true });
     synced++;
   }
   return synced;
@@ -335,11 +361,26 @@ function foundationConsoleTargets() {
   return targets;
 }
 
+// The notification only identifies a revision. Relish reads its contents over
+// the existing authenticated Console API and acknowledges the saved revision.
+export async function syncPublishedFoundationDorianRevision(environment: unknown, agentId: unknown, revision: number) {
+  if (!foundationConsoleEnabled()) return { error: 'FOUNDATION_CONSOLE_DISABLED', status: 503 } as const;
+  if (environment !== runtimeEnvironment()) return { error: 'ENVIRONMENT_MISMATCH', status: 409 } as const;
+  if (typeof agentId !== 'string' || !foundationConsoleTargets().some(target => target.agentId === agentId))
+    return { error: 'AGENT_NOT_CONFIGURED', status: 409 } as const;
+
+  const saved = await fetchPublishedDorianConfig(agentId, { background: true, minimumRevision: revision });
+  if (!saved || saved.revision < revision) return { error: 'REVISION_NOT_SAVED', status: 503 } as const;
+  return { status: 'SYNCED', environment, agentId, revision: saved.revision } as const;
+}
+
 // Resolve the browser and phone IDs from Foundation's own deployment config.
 export async function syncFoundationDorianConfigSnapshots(): Promise<number> {
   // One unpublished agent must not block refresh of the other agents.
   const targets = foundationConsoleTargets();
-  const results = await Promise.allSettled(targets.map(({ agentId }) => fetchPublishedDorianConfig(agentId)));
+  const results = await Promise.allSettled(
+    targets.map(({ agentId }) => fetchPublishedDorianConfig(agentId, { background: true }))
+  );
   results.forEach((result, index) => {
     if (result.status === 'rejected') {
       console.warn('[Dorian Foundation] Agent snapshot refresh failed', {

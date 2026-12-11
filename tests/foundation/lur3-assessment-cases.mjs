@@ -1064,7 +1064,10 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 			termsUrl: 'https://doriankreed.com/legal/terms/',
 			privacyUrl: 'https://doriankreed.com/legal/privacy/'
 		}]);
-		assert.equal((await startTelephone('conv_phone_first_busy')).mode, 'PROCESSING_ONLY');
+		const pendingBusy = await startTelephone('conv_phone_first_busy');
+		assert.equal(pendingBusy.mode, 'PROCESSING_ONLY');
+		assert.equal(pendingBusy.payload.conversation_config_override.agent.first_message,
+			'Hi there, I’m just processing our last conversation. Would you be able to call me back in a few minutes?');
 		assert.equal((await (await finishCall(phoneVars.conversation_id, 'synthetic-phone-agent')).json()).status, 'foundation_call_recorded');
 		process.env.RELISH_FOUNDATION_DORIAN_AUTO_LU = 'YES';
 		process.env.RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW = 'YES';
@@ -1161,6 +1164,13 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.equal((await db.query('SELECT status FROM "FoundationAccountChannel" WHERE id=$1',
 			[phoneRow.phoneChannelId])).rows[0].status, 'VERIFIED');
 		assert.equal((await db.query('SELECT "userId" FROM "Session" WHERE "userId"=$1', [phoneOwner])).rows.length, 1);
+		const verifiedBusy = await startTelephone('conv_phone_verified_busy');
+		assert.equal(verifiedBusy.mode, 'PROCESSING_ONLY');
+		assert.equal(verifiedBusy.payload.conversation_config_override.agent.first_message,
+			'Hi Charlie, I’m just processing our last conversation. Would you be able to call me back in a few minutes?');
+		assert.equal(verifiedBusy.payload.dynamic_variables.relish_network_session, 'PROCESSING_NO_SESSION');
+		assert.equal(verifiedBusy.payload.dynamic_variables.living_understanding, undefined);
+
 		assert.equal((await signupAction('activate', { ...credentials, code })).status, 400);
 		await db.query(`UPDATE "DorianFoundationCall" SET state='INCOMPLETE' WHERE "conversationId"=$1`, ['conv_phone_first_return']);
 		const activatedParticipant = { ...participant, sessionId: 'phone-owner-browser-session', user: { id: phoneOwner } };
@@ -1216,7 +1226,10 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		}
 		// The app also waits behind a captured job while it is queued for analysis.
 		await db.query('UPDATE "DorianFoundationCall" SET state=$1 WHERE "conversationId"=$2', ['QUEUED', appId]);
-		assert.equal((await launch('automatic app must wait', activatedParticipant)).response.status, 409);
+		const busyApp = (await launch('automatic app must wait', activatedParticipant)).response;
+		assert.equal(busyApp.status, 409);
+		assert.equal(busyApp.data.error,
+			'Hi Charlie, I’m just processing our last conversation. Would you be able to try again in a few minutes?');
 		await db.query('UPDATE "DorianFoundationCall" SET state=$1 WHERE "conversationId"=$2', ['REVIEWED', appId]);
 		// Verify the actual initiation responses from both channels after the correction.
 		const correctedPhoneId = 'conv_phone_corrected_return';

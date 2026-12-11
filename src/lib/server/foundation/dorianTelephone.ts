@@ -67,7 +67,11 @@ export async function startFoundationTelephoneCall(input: {
 				known.phoneChannelGeneration !== channel.generation || known.phonePolicyVersion !== policy.version ||
 				!['AWAITING_TERMS', 'QUEUED'].includes(known.state) ||
 				Date.now() - known.createdAt.getTime() >= dorianProviderWindowMs)) throw new FoundationDenied();
-			if (!known && await dorianCallProcessing(tx, ownerUserId, root.vaultId, root.epoch)) return null;
+			// Only an SMS-verified number can add a name to a short, credential-free notice.
+			const verifiedName = async () => channel.generation === dorianUnverifiedPhoneGeneration ? ''
+				: dorianGreetingName(await readDorianNames(tx, { ownerUserId, vaultId: root.vaultId }));
+			if (!known && await dorianCallProcessing(tx, ownerUserId, root.vaultId, root.epoch))
+				return { busy: true as const, name: await verifiedName() };
 			const accepted = await callerHasAcceptedCurrentTerms(ownerUserId, policy, tx);
 			const self = await tx.foundationSubject.findUnique({
 				where: { selfUserId: ownerUserId }, select: { id: true }
@@ -83,11 +87,10 @@ export async function startFoundationTelephoneCall(input: {
 			if (call.state === 'QUEUED' && !accepted) throw new FoundationDenied();
 			// A pending number gives call continuity after consent. Before consent,
 			// only an SMS-verified account can contribute a greeting name.
-			const consentName = !accepted && channel.generation !== dorianUnverifiedPhoneGeneration
-				? dorianGreetingName(await readDorianNames(tx, { ownerUserId, vaultId: root.vaultId })) : '';
-			return { call, phone, consentName };
+			const consentName = accepted ? '' : await verifiedName();
+			return { busy: false as const, call, phone, consentName };
 		});
-		if (!admission) return closedPhoneCall(dorianProcessingMessage, true);
+		if (admission.busy) return closedPhoneCall(dorianProcessingMessage(admission.name), true);
 		const { call, phone, consentName } = admission;
 		const session = dorianTelephoneSession(call);
 		if (call.state === 'QUEUED') {
@@ -170,7 +173,7 @@ export async function acceptFoundationTelephonePolicy(input: {
 			}, tx);
 			return 'ACCEPTED';
 		});
-		if (outcome === 'PROCESSING') return { status: outcome, message: dorianProcessingMessage };
+		if (outcome === 'PROCESSING') return { status: outcome, message: dorianProcessingMessage() };
 		if (outcome === 'UNAUTHORISED') return unavailable;
 		const context = await prepareDorianCall(recorded.id);
 		return { status: 'ACCEPTED' as const, policy_version: policy.version, terms_agreed: true, startup_context: context.dynamicVariables };

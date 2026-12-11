@@ -31,7 +31,9 @@ export const dorianAutomaticLuEnabled = () => process.env.RELISH_FOUNDATION_DORI
 export const dorianIndependentEvidenceReviewEnabled = () => process.env.RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW === 'YES';
 export const dorianUnverifiedPhoneGeneration = -1;
 
-export const dorianProcessingMessage = 'I’m still processing our last conversation. Please try again shortly.';
+export function dorianProcessingMessage(name = 'there', retry = 'call me back') {
+	return 'Hi ' + (name || 'there') + ', I’m just processing our last conversation. Would you be able to ' + retry + ' in a few minutes?';
+}
 export const dorianProviderWindowMs = 2 * 60 * 60_000;
 
 // Imported jobs have no live provider session.

@@ -9,14 +9,14 @@ import { AssessmentError, type AssessmentStagePanel } from '$lib/server/livingUn
 import { readDorianRecentConversation, saveDorianLastCallSummary, saveDorianSelfConversation } from './conversations';
 import {
 	dorianAutomaticLuEnabled, dorianConsentVersion, dorianIndependentEvidenceReviewEnabled,
-	dorianProviderWindowMs, foundationDorianAgent
+	dorianProviderWindowMs, dorianProcessingMessage, foundationDorianAgent
 } from './dorianCallConfig';
 import { aad, FoundationConflict } from './evidenceRecords';
 import { readDorianNames } from './dorianPreferredName';
 import { FoundationDenied } from './internal';
 import { runFoundationConversationAssessment } from './luAssessment';
 import { automaticallyApplyDorianLu, readDorianContinuity } from './livingUnderstanding';
-import { foundationCallInitiation, type FoundationCallPurpose } from '../integrations/elevenlabs/foundationCallContext';
+import { dorianGreetingName, foundationCallInitiation, type FoundationCallPurpose } from '../integrations/elevenlabs/foundationCallContext';
 import { readFoundationDorianScenarios, syncFoundationDorianConfigSnapshots } from '../integrations/elevenlabs/dorianControlPlane';
 import { foundationScenarioCopy } from '../integrations/elevenlabs/foundationScenarioCopy';
 import { resolveDorianCallAccess, withFoundationAccess, type FoundationAccess } from './policy';
@@ -32,12 +32,21 @@ export function dorianCallProcessing(db: Pick<AppTransactionClient, 'dorianFound
 
 export class DorianCallProcessing extends Error {}
 
+async function webProcessingMessage(tx: AppTransactionClient, access: FoundationAccess) {
+	const name = dorianGreetingName(await readDorianNames(tx, access));
+	return dorianProcessingMessage(name, 'try again');
+}
+
+export function readDorianWebProcessingMessage(access: FoundationAccess) {
+	return withFoundationAccess(access, 'READ', tx => webProcessingMessage(tx, access));
+}
+
 export function registerDorianCall(access: FoundationAccess, agentId: string, conversationId: string) {
 	return withFoundationAccess(access, 'READ', async (tx) => {
 		if (agentId !== foundationDorianAgent() || !/^conv_[a-z0-9_-]{1,235}$/i.test(conversationId))
 			throw new FoundationDenied();
 		if (await dorianCallProcessing(tx, access.ownerUserId, access.vaultId, access.epoch))
-			throw new DorianCallProcessing();
+			throw new DorianCallProcessing(await webProcessingMessage(tx, access));
 		const self = await tx.foundationSubject.findFirst({
 			where: { selfUserId: access.ownerUserId, kind: 'PERSON', state: 'ACTIVE' }, select: { id: true }
 		});

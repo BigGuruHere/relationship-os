@@ -10,7 +10,7 @@ import { decrypt } from '$lib/crypto';
 import { foundationDorianAgent, foundationDorianPhoneAgent } from '$lib/server/foundation/dorianCallConfig';
 import { foundationCallWording } from './foundationCallContext';
 import {
-  foundationScenarioCopy, inheritFoundationScenarios, phoneConsentCopy, phoneConsentRules,
+  foundationScenarioCopy, inheritFoundationScenarios, phoneConsentCopy,
   renderDorianGreeting, validateFoundationScenarios, type FoundationScenarios
 } from './foundationScenarioCopy';
 
@@ -240,7 +240,7 @@ export async function readPublishedDorianConfigSnapshot(providerAgentId: string)
 const foundationConsoleEnabled = () => process.env.RELISH_CONTROL_PLANE_ENABLED === 'YES' &&
   process.env.RELISH_FOUNDATION_DORIAN_CONSOLE === 'YES';
 
-// Foundation calls retain their existing defaults before the first sync or if
+// Foundation calls use ElevenLabs wording before the first sync or if
 // no Foundation copy is published. Never wait for the console during a call.
 async function readFoundationAgentScenarios(agentId: string) {
   try {
@@ -249,7 +249,7 @@ async function readFoundationAgentScenarios(agentId: string) {
       ? { revision: snapshot.revision, scenarios: validateFoundationScenarios(snapshot.config.foundationScenarios) }
       : null;
   } catch {
-    console.warn('[Relish control plane] Foundation scenario snapshot unavailable; using built-in wording.');
+    console.warn('[Relish control plane] Foundation scenario snapshot unavailable; delegating wording to ElevenLabs.');
     return null;
   }
 }
@@ -381,7 +381,7 @@ export async function previewFoundationDorianWording(agentId: string) {
   const scenarios = [false, true].map(returning => ({
     label: channelLabel + (returning ? ' · Returning call' : ' · First call'),
     ...foundationCallWording({
-      name: 'Alex', channel: telephone ? 'TELEPHONE' : 'WEB', returning,
+      name: 'Alex',
       copy: foundationScenarioCopy(published?.scenarios, telephone, returning)
     })
   }));
@@ -400,7 +400,6 @@ export async function previewFoundationDorianWording(agentId: string) {
         contextSource: consentCopy.variables.call_context ? 'console' : null,
         guidance: consent?.instruction ?? null,
         guidanceSource: consent?.instruction ? 'console' : null,
-        fixedRules: consent?.instruction ? phoneConsentRules : null,
         instruction: consentCopy.variables.call_instruction ?? null
       }] : [])
     ]

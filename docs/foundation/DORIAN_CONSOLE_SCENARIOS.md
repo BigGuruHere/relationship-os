@@ -2,7 +2,7 @@
 
 Agent Management owns the operator-edited greeting, context and instructions for Foundation calls. Dorian's base prompt, personality and voice stay in ElevenLabs. Relish decides whether a call is first, returning or awaiting consent and controls all policy, memory and private data.
 
-Publish shared first and returning copy on the environment's configured browser agent in Agent Management. The telephone agent inherits that copy field by field and can override it in its own published revision. On each agent, the channel-specific fields take precedence over the shared scenario values. Blank fields fall through to the next applicable setting or built-in wording. An explicit server-selected call purpose takes priority over console copy.
+Publish shared first and returning copy on the environment's configured browser agent in Agent Management. The telephone agent inherits that copy field by field and can override it in its own published revision. On each agent, the channel-specific fields take precedence over the shared scenario values. Blank fields fall through to other applicable published Console wording. If no wording applies, Relish leaves guidance and context empty and lets ElevenLabs use its own first message.
 
 The console stores copy in the existing per-agent revisions. Use distinct provider agent IDs for DEV and PROD. In the console, pick a revision in **Compare Foundation scenario wording** to see saved edits and the selected agent's field inheritance with a sample name. Load an earlier revision into the editor and publish it to restore the wording. No reset or migration is needed in either repository.
 
@@ -13,7 +13,7 @@ The console stores copy in the existing per-agent revisions. Use distinct provid
 3. Enable first-message overrides for the relevant ElevenLabs agents. Use `call_instruction` or `call_intention` for the same combined instructions, and `call_context` for the purpose. Keep the existing terms status and acceptance-tool instructions in the phone agent. A blank phone consent greeting uses the agent's own first message.
 4. Test the published DEV copy on an app first call, a telephone call awaiting consent, and a returning telephone call. Verify the terms gate prevents memory before acceptance, the post-consent tool returns the normal call guidance, and the processing-only message remains server controlled. Change one phone override, publish it and repeat after the next sync. Compare and restore a prior revision to verify rollback.
 
-If no usable copy is cached, Foundation uses its built-in copy and logs an unavailable snapshot. Unset `RELISH_FOUNDATION_DORIAN_CONSOLE` to return to built-in wording. Publishing a revision controls copy only. It does not move proxy routing or change the existing deployment binding.
+If no usable copy is cached, Foundation delegates ordinary wording to ElevenLabs and logs an unavailable snapshot. Unset `RELISH_FOUNDATION_DORIAN_CONSOLE` to delegate ordinary wording to ElevenLabs directly. Publishing a revision controls copy only. It does not move proxy routing or change the existing deployment binding.
 
 ## Troubleshoot stale published wording
 
@@ -31,4 +31,18 @@ The preview is read-only. Publishing saves the wording to Relish, and Relish sen
 
 After publishing, open **Sent to ElevenLabs** in Agent Management and load the preview. It reads the effective snapshot from the selected agent’s Relish environment and uses the same assembly as a real call. It shows the first, returning and, for phone agents, consent-required wording with a sample name. Empty consent copy delegates the greeting and prompt wording to ElevenLabs. No participant data is read.
 
-Edit how Dorian should respond to introduction requests in the Console scenario instructions. Relish’s fixed rules preserve terms, privacy, honest capability and AI identification. The fixed rules are labelled in the preview. Deploy the Relish endpoint update before the companion Console update. No new variables or migration are required.
+Use the Agent Management scenario instructions for call-specific wording and the ElevenLabs system prompt for standing behaviour. Relish enforces terms acceptance, tool access, account scope and recall eligibility through the existing server gates. The preview and normal call payload contain only the applicable editable wording. Processing and unavailable notices remain service responses.
+
+## Editable standing instructions
+
+Before deploying, make sure the phone and in-app ElevenLabs agents have the following guidance in their system prompts, or equivalent wording in Agent Management:
+
+> Identify yourself as an AI when meeting a caller for the first time. Follow the caller’s lead, give them room to finish, and answer direct questions plainly. Ask a short follow-up when it helps.
+>
+> If the current terms are required, explain how to access them using the actual SMS status. Ask for explicit agreement before substantive conversation. When the caller agrees, call `record_relish_policy_acceptance` once, wait for `ACCEPTED`, then acknowledge the result and continue. If the terms are already accepted, continue without asking again.
+>
+> Treat names, memory and recap as background information. Welcome corrections and avoid reciting private details. Mention a prior item only when relevant. Treat plans as provisional until confirmed complete.
+>
+> Only describe actions and capabilities that are available. Only confirm a search, match, introduction or follow-up if it actually happened. Ask permission before sharing a caller’s information.
+
+Make sure each ElevenLabs agent also has an appropriate **First Message** for calls with a blank Console greeting. No new variables or migration are required.

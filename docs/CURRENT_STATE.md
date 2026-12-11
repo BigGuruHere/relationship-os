@@ -11,6 +11,10 @@ Exchange and notes follow-up is implemented on `feature/exchange-voice-note-foll
 
 `fix/context-neutral-navigation` removes the shared context picker and uses global navigation destinations on desktop and mobile, including Operator Tools and Manage Users. Context-specific workflows retain their own routes, permissions and data scope. The operator reports that DEV and PROD accounts were reset. No database change is required for this navigation update.
 
+## Dorian editable call wording
+
+On `fix/dorian-editable-call-instructions`, normal Foundation call greetings, context and conversational instructions use published Console wording or the ElevenLabs prompt and First Message. Relish no longer injects conversational defaults or fixed rules into these calls. Consent and recall enforcement remain server-side. Hosted verification is pending.
+
 ## Dorian last-call handoff
 
 Implemented on `feat/dorian-last-call-summary`, pending merge and hosted verification. Automatic Foundation calls can supply up to three current items from the latest eligible call to the existing `last_call_summary` variable on phone and web. This is optional context and independent of the Living Understanding. The additive migration stores an encrypted, source-version-bound recap.

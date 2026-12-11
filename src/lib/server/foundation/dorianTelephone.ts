@@ -19,9 +19,9 @@ import { phoneConsentCopy, renderDorianGreeting } from '../integrations/elevenla
 import { readDorianNames } from './dorianPreferredName';
 import { dorianConversationIdPattern, dorianOutboundPrefix, dorianTelephoneSession } from './dorianCallSession';
 
-function phoneEnvelope(firstMessage: string, dynamicVariables: Record<string, unknown>) {
+function phoneEnvelope(firstMessage: string | null, dynamicVariables: Record<string, unknown>) {
 	return { type: 'conversation_initiation_client_data', dynamic_variables: dynamicVariables,
-		conversation_config_override: { agent: { first_message: firstMessage } } };
+		...(firstMessage ? { conversation_config_override: { agent: { first_message: firstMessage } } } : {}) };
 }
 
 function closedPhoneCall(firstMessage: string, processing: boolean) {

@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { prisma } from '$lib/db';
+import type { DorianFoundationCall } from '@prisma/client';
 import {
 	callerHasAcceptedCurrentTerms, conversationalPolicyEnabled, currentDorianTelephonePolicy,
 	savePolicyAcceptance
 } from '$lib/server/core/relishCallPolicy';
 import { enqueueCurrentPolicySms, kickQueuedPolicySms } from '$lib/server/core/relishPolicySms';
 import { verificationPhone, sameMac } from './exchangeCrypto';
-import { dorianTelephoneMobile, resolveDorianTelephoneCaller } from './accountChannels';
+import { dorianTelephoneMobile, findVerifiedDorianTelephoneChannel, resolveDorianTelephoneCaller } from './accountChannels';
 import { dorianConsentVersion, dorianUnverifiedPhoneGeneration, dorianPhoneFirstEnabled, dorianProcessingMessage, dorianProviderWindowMs, foundationDorianPhoneAgent } from './dorianCallConfig';
 import { dorianCallProcessing, dorianRegistrationDelay, prepareDorianCall, refreshDorianConfigOnDemand } from './dorianCalls';
 import { FoundationDenied } from './internal';
@@ -129,6 +130,61 @@ export async function startFoundationTelephoneCall(input: {
 		if (cause instanceof FoundationDenied) return unavailable();
 		throw cause;
 	}
+}
+
+export class DorianOutboundError extends Error {
+	constructor(readonly status: 404 | 409 | 502, message: string) {
+		super(message);
+	}
+}
+
+// The server supplies the signed-in owner, agent and reservation. Reuse the
+// telephone account lock so inbound and outbound cannot reserve the same slot.
+export async function reserveDorianOutboundCall(ownerUserId: string, agentId: string, reference: string) {
+	const policy = currentDorianTelephonePolicy();
+	if (agentId !== foundationDorianPhoneAgent() || !reference.startsWith(dorianOutboundPrefix))
+		throw new FoundationDenied();
+	if (!policy.valid || !conversationalPolicyEnabled())
+		throw new DorianOutboundError(409, 'The current Dorian telephone terms are unavailable.');
+	return withDorianCallAccount(ownerUserId, async (tx, root) => {
+		if (await dorianCallProcessing(tx, ownerUserId, root.vaultId, root.epoch))
+			throw new DorianOutboundError(409, 'A previous call is still active or processing.');
+		if (!await callerHasAcceptedCurrentTerms(ownerUserId, policy, tx))
+			throw new DorianOutboundError(409, 'Accept the current terms on an incoming Dorian call first.');
+		const channel = await findVerifiedDorianTelephoneChannel(tx, ownerUserId);
+		if (!channel)
+			throw new DorianOutboundError(409, 'This test requires one verified mobile on your Dev account.');
+		const self = await tx.foundationSubject.findUnique({
+			where: { selfUserId: ownerUserId }, select: { id: true }
+		});
+		if (!self) throw new FoundationDenied();
+		return tx.dorianFoundationCall.create({ data: {
+			ownerUserId, ...root, subjectId: self.id, agentId,
+			conversationId: reference, outboundReference: reference, runKey: randomUUID(),
+			phoneChannelId: channel.id, phoneChannelGeneration: channel.generation,
+			phonePolicyVersion: policy.version, consentVersion: dorianConsentVersion,
+			nextAttemptAt: new Date(Date.now() + 60_000)
+		} });
+	});
+}
+
+// Check current consent and the same verified channel again immediately before
+// the provider request. The reserved reference cannot select another account.
+export async function resolveDorianOutboundDestination(call: DorianFoundationCall) {
+	const policy = currentDorianTelephonePolicy();
+	if (!policy.valid || !conversationalPolicyEnabled() || policy.version !== call.phonePolicyVersion ||
+		call.agentId !== foundationDorianPhoneAgent() || !call.outboundReference ||
+		!call.phoneChannelId || call.phoneChannelGeneration === null) return null;
+	const { ownerUserId, phoneChannelId, phoneChannelGeneration } = call;
+	return withDorianCallAccount(ownerUserId, async (tx, root) => {
+		if (root.vaultId !== call.vaultId || root.epoch !== call.epoch ||
+			!await tx.dorianFoundationCall.findFirst({
+				where: { id: call.id, ownerUserId, conversationId: call.outboundReference!, state: 'QUEUED', lease: null },
+				select: { id: true }
+			}) ||
+			!await callerHasAcceptedCurrentTerms(ownerUserId, policy, tx)) return null;
+		return dorianTelephoneMobile(tx, ownerUserId, phoneChannelId, phoneChannelGeneration);
+	});
 }
 
 // The legacy consent tool delegates here only for a Foundation telephone binding.

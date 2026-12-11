@@ -1,13 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { prisma } from '$lib/db';
-import { callerHasAcceptedCurrentTerms, conversationalPolicyEnabled, currentDorianTelephonePolicy } from '$lib/server/core/relishCallPolicy';
 import { dialElevenLabsSip } from '$lib/server/integrations/elevenlabs/outboundCall';
-import { dorianTelephoneMobile } from './accountChannels';
-import { dorianConsentVersion, foundationDorianAvailable, foundationDorianPhoneAgent } from './dorianCallConfig';
-import { dorianCallProcessing, prepareDorianCall } from './dorianCalls';
+import { foundationDorianAvailable, foundationDorianPhoneAgent } from './dorianCallConfig';
+import { prepareDorianCall } from './dorianCalls';
 import { dorianConversationIdPattern, dorianOutboundPrefix, dorianTelephoneSession } from './dorianCallSession';
-import { FoundationDenied, runFoundationBoundary } from './internal';
-import { withDorianCallAccount } from './policy';
+import { DorianOutboundError, reserveDorianOutboundCall, resolveDorianOutboundDestination } from './dorianTelephone';
+
+export { DorianOutboundError };
 
 function outboundConfig(locals: App.Locals, url: URL) {
 	const agentId = foundationDorianPhoneAgent();
@@ -20,58 +19,17 @@ function outboundConfig(locals: App.Locals, url: URL) {
 
 export const canTestDorianOutbound = (locals: App.Locals, url: URL) => Boolean(outboundConfig(locals, url));
 
-export class DorianOutboundError extends Error {
-	constructor(readonly status: 404 | 409 | 502, message: string) {
-		super(message);
-	}
-}
-
 export async function startDorianOutbound(locals: App.Locals, url: URL, fetcher: typeof fetch = fetch) {
 	const config = outboundConfig(locals, url);
 	if (!config || !locals.user) throw new DorianOutboundError(404, 'Outbound calling is unavailable.');
-	const ownerUserId = locals.user.id;
-	const policy = currentDorianTelephonePolicy();
-	if (!policy.valid || !conversationalPolicyEnabled())
-		throw new DorianOutboundError(409, 'The current Dorian telephone terms are unavailable.');
-
-	// Reserve the active-call slot atomically. The form supplies no account or destination.
 	const reference = dorianOutboundPrefix + randomUUID();
-	const call = await withDorianCallAccount(ownerUserId, async (tx, root) => {
-		if (await dorianCallProcessing(tx, ownerUserId, root.vaultId, root.epoch))
-			throw new DorianOutboundError(409, 'A previous call is still active or processing.');
-		if (!await callerHasAcceptedCurrentTerms(ownerUserId, policy, tx))
-			throw new DorianOutboundError(409, 'Accept the current terms on an incoming Dorian call first.');
-		const channels = await runFoundationBoundary({ ownerUserId, mode: 'ACCOUNT_CHANNEL' }, () =>
-			tx.foundationAccountChannel.findMany({
-				where: { type: 'PHONE', status: 'VERIFIED' }, select: { id: true, generation: true }, take: 2
-			})
-		);
-		if (channels.length !== 1)
-			throw new DorianOutboundError(409, 'This test requires one verified mobile on your Dev account.');
-		const channel = channels[0];
-		const self = await tx.foundationSubject.findUnique({
-			where: { selfUserId: ownerUserId }, select: { id: true }
-		});
-		if (!self) throw new FoundationDenied();
-		return tx.dorianFoundationCall.create({ data: {
-			ownerUserId, ...root, subjectId: self.id, agentId: config.agentId,
-			conversationId: reference, outboundReference: reference, runKey: randomUUID(),
-			phoneChannelId: channel.id, phoneChannelGeneration: channel.generation,
-			phonePolicyVersion: policy.version, consentVersion: dorianConsentVersion,
-			nextAttemptAt: new Date(Date.now() + 60_000)
-		} });
-	});
+	const call = await reserveDorianOutboundCall(locals.user.id, config.agentId, reference);
 	const reservation = { id: call.id, conversationId: reference, state: 'QUEUED' as const, lease: null };
 	let submitted = false;
 	try {
 		const context = await prepareDorianCall(call.id);
-		const phone = await withDorianCallAccount(ownerUserId, async (tx, root) => {
-			if (root.vaultId !== call.vaultId || root.epoch !== call.epoch ||
-				!await tx.dorianFoundationCall.findFirst({ where: reservation, select: { id: true } }) ||
-				!await callerHasAcceptedCurrentTerms(ownerUserId, policy, tx)) throw new FoundationDenied();
-			return dorianTelephoneMobile(tx, ownerUserId, call.phoneChannelId!, call.phoneChannelGeneration!);
-		});
-		if (!phone) throw new DorianOutboundError(409, 'Verify your mobile before testing an outbound call.');
+		const phone = await resolveDorianOutboundDestination(call);
+		if (!phone) throw new DorianOutboundError(409, 'Your verified mobile or telephone consent is no longer available.');
 		submitted = true;
 		const response = await dialElevenLabsSip({
 			agent_id: config.agentId, agent_phone_number_id: config.phoneNumberId, to_number: phone,

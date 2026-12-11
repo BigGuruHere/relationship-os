@@ -7,6 +7,7 @@ import { FoundationDenied } from './internal';
 import { resolveFoundationAccess, withFoundationAccess, type FoundationAccess } from './policy';
 import { aad, FoundationConflict, lineage, mac, scope } from './evidenceRecords';
 import { dorianAutomaticLuEnabled, dorianConsentVersion, dorianImportPrefix, foundationDorianAvailable, foundationDorianAgent } from './dorianCallConfig';
+import { generateDorianLastCallSummary, openDorianLastCallSummary, sealDorianLastCallSummary } from './dorianLastCallSummary';
 import { parseDatingTranscript, transcriptTurnBody } from '../datingTranscriptImportPolicy';
 
 const turnSchema = z.strictObject({
@@ -555,8 +556,34 @@ export function reviseConversationSource(
 	});
 }
 
-// A bounded conversational recap is separate from approved LU. No agent speech,
-// pending candidate prose or rejected analysis is projected into this context.
+// Generate outside the transaction, then verify that the same worker still owns the
+// authorised source version before saving private context.
+export async function saveDorianLastCallSummary(access: FoundationAccess) {
+	const call = access.dorian;
+	if (!call?.sourceId || call.conversationId.startsWith(dorianImportPrefix)) return;
+	const { id, sourceId, subjectId } = call;
+	const source = await withFoundationAccess(access, 'PREPARE_LU', async tx => {
+		const row = await tx.dorianFoundationCall.findUniqueOrThrow({ where: { id } });
+		const { version, capture } = await currentConversation(tx, access, subjectId, sourceId);
+		if (version.processingAdmission !== 'PRIVATE_ANALYSIS' || capture.completeness !== 'COMPLETE' ||
+			openDorianLastCallSummary(access, id, row.lastCallSummaryEnc)?.sourceVersionId === version.id) return null;
+		return { versionId: version.id, turns: capture.turns };
+	});
+	if (!source) return;
+	const summary = await generateDorianLastCallSummary(source.turns);
+	if (!summary) return;
+	await withFoundationAccess(access, 'PREPARE_LU', async tx => {
+		const { version } = await currentConversation(tx, access, subjectId, sourceId);
+		if (version.id !== source.versionId) return;
+		await tx.dorianFoundationCall.update({
+			where: { id },
+			data: { lastCallSummaryEnc: sealDorianLastCallSummary(access, id, version.id, summary) }
+		});
+	});
+}
+
+// A bounded conversational handoff is separate from approved LU. No pending
+// candidate prose or rejected analysis is projected into this context.
 export function readDorianRecentConversation(access: FoundationAccess, includeExcerpts: boolean) {
 	if (!access.dorian) throw new FoundationDenied();
 	return withFoundationAccess(access, 'READ_CONVERSATION', async (tx) => {
@@ -577,11 +604,18 @@ export function readDorianRecentConversation(access: FoundationAccess, includeEx
 				{ ...access, dorian: { ...access.dorian!, sourceId: call.sourceId } },
 				access.dorian!.subjectId, call.sourceId!);
 			if (version.processingAdmission !== 'PRIVATE_ANALYSIS' || capture.completeness !== 'COMPLETE') continue;
-			return { returning: true, lastCallAt: (version.occurredAt ?? version.createdAt).toISOString(),
-				// With automatic LU, raw excerpts could bypass the audit of held material.
-				lastCallSummary: includeExcerpts ? 'Participant excerpts from the last saved call (partial recap, not approved LU):\n' +
+			const summary = ['REVIEWED', 'NO_CHANGE'].includes(call.state)
+				? openDorianLastCallSummary(access, call.id, call.lastCallSummaryEnc) : null;
+			let lastCallSummary = '';
+			if (summary?.sourceVersionId === version.id) {
+				lastCallSummary = summary.items.map(item => '- ' + item.text).join('\n');
+			} else if (includeExcerpts) {
+				// Preserve the existing non-automatic configuration's excerpt fallback.
+				lastCallSummary = 'Participant excerpts from the last saved call (partial recap, not approved LU):\n' +
 					capture.turns.filter(turn => turn.role === 'OWNER').slice(-6)
-						.map(turn => turn.id + ': ' + turn.text.slice(0, 400)).join('\n').slice(0, 1600) : '' };
+						.map(turn => turn.id + ': ' + turn.text.slice(0, 400)).join('\n').slice(0, 1600);
+			}
+			return { returning: true, lastCallAt: (version.occurredAt ?? version.createdAt).toISOString(), lastCallSummary };
 		}
 		return { returning: false, lastCallAt: '', lastCallSummary: '' };
 	});

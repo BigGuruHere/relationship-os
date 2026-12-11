@@ -4975,6 +4975,7 @@ model DorianFoundationCall {
   analysisStage  String?
   analysisIssue  String?
   analysisFindingsEnc String?
+  lastCallSummaryEnc String?
   id             String   @id @default(uuid())
   ownerUserId    String
   vaultId        String

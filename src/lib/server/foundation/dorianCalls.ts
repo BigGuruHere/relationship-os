@@ -6,7 +6,7 @@ import { prisma, type AppTransactionClient } from '$lib/db';
 import { fetchElevenLabsConversation } from '$lib/server/integrations/elevenlabs/conversation';
 import { capturedPeopleConversation } from '$lib/server/integrations/elevenlabs/peopleWebNote';
 import { AssessmentError, type AssessmentStagePanel } from '$lib/server/livingUnderstanding/semanticAssessment';
-import { readDorianRecentConversation, saveDorianSelfConversation } from './conversations';
+import { readDorianRecentConversation, saveDorianLastCallSummary, saveDorianSelfConversation } from './conversations';
 import {
 	dorianAutomaticLuEnabled, dorianConsentVersion, dorianIndependentEvidenceReviewEnabled,
 	dorianProviderWindowMs, foundationDorianAgent
@@ -196,6 +196,9 @@ export async function processDorianFoundationCall(fetchConversation = fetchEleve
 			resolveDorianCallAccess(call.id, grant, 'STORE_LU_CANDIDATE')
 		]);
 		const automatic = dorianAutomaticLuEnabled();
+		// While LU runs, prepare the optional handoff under the same worker lease.
+		// Settle it before releasing the call; a failed handoff never fails LU processing.
+		const handoff = automatic ? saveDorianLastCallSummary(prepare).catch(() => {}) : undefined;
 		const result = await runFoundationConversationAssessment(prepare, store, call.subjectId, sourceId,
 			call.runKey, { method: automatic ? 'BROKER' : 'SELF_TOPICS', stageReview, failureReference: randomUUID(), allowPartial: automatic,
 				saveBrokerTopics: automatic && !dorianIndependentEvidenceReviewEnabled(),
@@ -204,7 +207,7 @@ export async function processDorianFoundationCall(fetchConversation = fetchEleve
 					compose: 'Writing topic updates',
 					audit: 'Checking structure and evidence'
 				}[stage])
-			});
+			}).finally(() => handoff);
 		if (automatic && result.outcome === 'READY') {
 			await progress('Saving Living Understanding');
 			const approval = await resolveDorianCallAccess(call.id, grant, 'APPROVE_LU');

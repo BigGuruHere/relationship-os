@@ -17,7 +17,7 @@ import { readDorianNames } from './dorianPreferredName';
 import { FoundationDenied } from './internal';
 import { runFoundationConversationAssessment } from './luAssessment';
 import { automaticallyApplyDorianLu, readDorianContinuity } from './livingUnderstanding';
-import { dorianGreetingName, foundationCallInitiation, type FoundationCallPurpose } from '../integrations/elevenlabs/foundationCallContext';
+import { dorianGreetingName, foundationCallInitiation } from '../integrations/elevenlabs/foundationCallContext';
 import { readFoundationDorianScenarios, syncFoundationDorianConfigSnapshots } from '../integrations/elevenlabs/dorianControlPlane';
 import { foundationScenarioCopy } from '../integrations/elevenlabs/foundationScenarioCopy';
 import { resolveDorianCallAccess, withFoundationAccess, type FoundationAccess } from './policy';
@@ -272,7 +272,7 @@ export async function requeueDorianAnalysis(access: FoundationAccess, replayStat
 }
 
 // Only a server-registered, consented call can select the account and private context.
-export async function prepareDorianCall(id: string, purpose?: FoundationCallPurpose) {
+export async function prepareDorianCall(id: string) {
 	const access = await resolveDorianCallAccess(id, { kind: 'launch' }, 'READ_LU');
 	refreshDorianConfigOnDemand();
 	wakeDorianDispatch(dorianRegistrationDelay());
@@ -283,7 +283,7 @@ export async function prepareDorianCall(id: string, purpose?: FoundationCallPurp
 	const telephone = access.dorian?.telephone ?? false;
 	const published = access.dorian && await readFoundationDorianScenarios(access.dorian.agentId);
 	return foundationCallInitiation({ ...names, topics, ...recent,
-		channel: telephone ? 'TELEPHONE' : 'WEB', purpose,
+		channel: telephone ? 'TELEPHONE' : 'WEB',
 		...(published ? { copy: foundationScenarioCopy(published.scenarios, telephone, recent.returning),
 			revision: published.revision } : {}) });
 }

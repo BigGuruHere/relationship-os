@@ -53,19 +53,13 @@ export function renderDorianGreeting(greeting: string | undefined, name: string)
   return greeting?.replace(/\{\{\s*(?:name|user_name)\s*\}\}/g, () => name || 'there');
 }
 
-export const phoneConsentRules = 'Ask for explicit agreement to the current terms and privacy policy before substantive conversation. Use the SMS status to describe delivery accurately. Wait for the acceptance tool to return ACCEPTED before continuing.';
-
 export function phoneConsentCopy(copy?: FoundationScenarioCopy) {
-  // Editable wording cannot remove the server's consent rules or imply
-  // delivery. No call history or private understanding is included here.
-  const instruction = copy?.instruction
-    ? phoneConsentRules + ' ' + copy.instruction
-    : undefined;
+  // Consent status and access to memory are applied separately by the call service.
   return {
     ...(copy?.greeting ? { greeting: copy.greeting } : {}),
     variables: {
       ...(copy?.context ? { call_context: copy.context } : {}),
-      ...(instruction ? { call_instruction: instruction, call_intention: instruction } : {})
+      ...(copy?.instruction ? { call_instruction: copy.instruction, call_intention: copy.instruction } : {})
     }
   };
 }

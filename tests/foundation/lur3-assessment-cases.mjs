@@ -1022,7 +1022,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.equal(phoneVars.terms_agreed, false);
 		assert.equal(phoneVars.relish_terms_status, 'REQUIRED');
 		assert.equal(phoneVars.relish_terms_sms_status, 'NOT_AVAILABLE');
-		assert.match(phoneVars.call_instruction, /explicit agreement.*Give the caller time/);
+		assert.equal(phoneVars.call_instruction, 'Give the caller time.');
 		assert.equal(firstPhone.payload.conversation_config_override.agent.first_message, 'Hi there, this is Dorian. Let us review the terms.');
 		assert.doesNotMatch(phoneVars.call_instruction, /Legacy copy/);
 		assert.equal(phoneVars.living_understanding, undefined);

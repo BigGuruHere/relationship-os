@@ -72,10 +72,13 @@ test('publish sync saves new wording before acknowledgement and protects it agai
   });
   const published = revision => Response.json({ agentKey: 'DORIAN', environment: 'dev', revision, config: config(revision) });
   let respond = () => published(1);
+  let respondForBrowser;
   const requestConfig = t.mock.method(globalThis, 'fetch', async (url, options) => {
-    assert.equal(url.searchParams.get('agent_id'), agentId);
+    const requestedAgent = url.searchParams.get('agent_id');
     assert.equal(url.searchParams.get('env'), 'dev');
     assert.equal(options.headers.Authorization, `Bearer ${env.RELISH_CONTROL_PLANE_READ_TOKEN}`);
+    if (requestedAgent === 'agent_test_browser' && respondForBrowser) return respondForBrowser();
+    assert.equal(requestedAgent, agentId);
     return respond();
   });
 
@@ -110,10 +113,12 @@ test('publish sync saves new wording before acknowledgement and protects it agai
   assert.equal((await preview('agent_unassigned')).status, 404);
   const shown = await (await preview()).json();
   assert.equal(shown.revision, 2);
+  assert.deepEqual(shown.scenarios.map(row => row.label),
+    ['Phone · First call', 'Phone · Returning call', 'Phone · Consent required']);
   const [first,, consent] = shown.scenarios;
   assert.equal(first.greeting, 'Hi Alex.');
   assert.equal(first.guidanceSource, 'console');
-  assert.match(first.fixedRules, /Do not promise a match/);
+  assert.equal(first.instruction, 'Answer introduction requests plainly.');
   assert.doesNotMatch(first.instruction, /network is still in its early stages/);
   const { foundationCallInitiation } = await vite.ssrLoadModule('/src/lib/server/integrations/elevenlabs/foundationCallContext.ts');
   const call = foundationCallInitiation({
@@ -121,11 +126,11 @@ test('publish sync saves new wording before acknowledgement and protects it agai
     copy: config(2).foundationScenarios.phoneFirst, topics: [], lastCallAt: '', lastCallSummary: ''
   });
   assert.equal(first.instruction, call.dynamicVariables.call_instruction);
-  assert.equal(first.context, call.dynamicVariables.call_context);
+  assert.equal(first.context ?? '', call.dynamicVariables.call_context);
   assert.equal(consent.greeting, 'Greeting 2');
-  assert.equal(consent.instruction, consent.fixedRules + ' ' + consent.guidance);
+  assert.equal(consent.instruction, 'Give time to read.');
   assert.deepEqual((await (await preview('agent_test_browser')).json()).scenarios.map(row => row.label),
-    ['First call', 'Returning call']);
+    ['In-app · First call', 'In-app · Returning call']);
 
   const { promise: started, resolve: markStarted } = Promise.withResolvers();
   const { promise: delayed, resolve: release } = Promise.withResolvers();
@@ -147,4 +152,36 @@ test('publish sync saves new wording before acknowledgement and protects it agai
   assert.equal(failed.status, 503);
   assert.deepEqual(await failed.json(), { error: 'REVISION_NOT_SAVED' });
   assert.equal((await readPublishedDorianConfigSnapshot(agentId)).revision, 3);
+
+  // A blank phone publication replaces its saved copy, while the effective
+  // preview can still show wording inherited from a separately synced browser agent.
+  const browser = 'agent_test_browser';
+  const browserPublication = (revision, foundationScenarios) => Response.json({
+    agentKey: 'DORIAN', environment: 'dev', revision,
+    config: { ...config(revision), agentId: browser, foundationScenarios }
+  });
+  respondForBrowser = () => browserPublication(1, {
+    phoneFirst: { instruction: 'Shared phone guidance.' }
+  });
+  assert.equal((await sync(1, { agentId: browser })).status, 200);
+  respond = () => Response.json({
+    agentKey: 'DORIAN', environment: 'dev', revision: 4,
+    config: { ...config(4), foundationScenarios: {} }
+  });
+  assert.equal((await sync(4)).status, 200);
+  assert.deepEqual((await readPublishedDorianConfigSnapshot(agentId)).config.foundationScenarios, {});
+  const inherited = await (await preview()).json();
+  assert.equal(inherited.revision, 4);
+  assert.equal(inherited.scenarios[0].guidance, 'Shared phone guidance.');
+  assert.equal(inherited.scenarios[2].greetingSource, 'elevenlabs');
+
+  respondForBrowser = () => browserPublication(2, {});
+  assert.equal((await sync(2, { agentId: browser })).status, 200);
+  const empty = await (await preview()).json();
+  assert.equal(empty.revision, 4);
+  for (const scenario of empty.scenarios) {
+    assert.equal(scenario.greetingSource, 'elevenlabs');
+    assert.equal(scenario.instruction, null);
+    assert.equal(scenario.context, null);
+  }
 });

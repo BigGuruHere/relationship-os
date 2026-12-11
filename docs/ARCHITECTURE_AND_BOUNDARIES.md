@@ -186,6 +186,8 @@ Foundation startup uses the existing browser SDK initiation transport with a sep
 
 The automatic post-call worker can save a short, optional handoff to the encrypted call record. Relish binds it to the authorised source version and checks the same participant and consent before putting it in `last_call_summary` for either channel. The existing Living Understanding remains its own authorisation and revision path.
 
+Dorian’s Dev callback tool binds a booking to the consented source conversation and a verified telephone channel. Relish stores the booking and uses a signed, one-off QStash request to invoke its existing outbound dial path. QStash receives only an opaque job ID and action. The source call owns the booking’s retention, and the database claim prevents duplicate outbound calls.
+
 ### Dorian phone-first identity
 
 The inbound Dorian pilot can provision an active private Foundation root with no app credentials. An encrypted pending mobile routes later calls and has provisional telephone assurance. Browser-bound SMS verification and credential activation commit on the same account. Conversation custody and provenance follow that account throughout. See [telephone continuity](foundation/DORIAN_TELEPHONE_CONTINUITY.md#phone-first-accounts).

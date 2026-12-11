@@ -1,3 +1,4 @@
+import { checkDorianCallbacks } from './dorian-callback-cases.mjs';
 import { brokerProviderFixture } from './broker-provider-fixture.mjs';
 // Runs inside the disposable LUR-2 fixture and exercises the real model gateway
 // through a synthetic transport. All repository operations use the guarded client.
@@ -86,6 +87,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 	const env = ['DATING_REVISION_MODEL', 'OPENAI_API_KEY', 'RELISH_FOUNDATION_LU_REVIEW', 'APP_ORIGIN_DEV',
 		'RELISH_FOUNDATION_DORIAN', 'RELISH_FOUNDATION_DORIAN_AGENT_ID', 'RELISH_FOUNDATION_DORIAN_TOOL_SECRET',
 		'RELISH_FOUNDATION_DORIAN_AUTO_LU', 'RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW',
+		'QSTASH_TOKEN', 'QSTASH_CURRENT_SIGNING_KEY', 'QSTASH_NEXT_SIGNING_KEY',
 		'ELEVENLABS_API_KEY', 'ELEVENLABS_OUTBOUND_PHONE_NUMBER_ID', 'APP_ORIGIN', 'RAILWAY_ENVIRONMENT_ID', 'RELISH_LEGAL_DOCUMENTS_PUBLISHED',
 		'ELEVENLABS_TOOL_SECRET', 'RELISH_PILOT_TERMS_VERSION', 'RELISH_PILOT_CONVERSATIONAL_TERMS', 'RELISH_FOUNDATION_DORIAN_PHONE_AGENT_ID',
 		'RELISH_CONTROL_PLANE_ENABLED', 'RELISH_CONTROL_PLANE_ENV', 'RELISH_FOUNDATION_DORIAN_CONSOLE',
@@ -1357,6 +1359,11 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 			'foundation_call_incomplete');
 		assert.deepEqual((await db.query('SELECT state, "sourceId" FROM "DorianFoundationCall" WHERE "conversationId"=$1', [missedId])).rows[0],
 			{ state: 'INCOMPLETE', sourceId: null });
+
+		phase = 'dorian-quiet';
+		await checkDorianCallbacks({
+			db, vite, startTelephone, finishCall, makeCallDue, processCall: processDorianFoundationCall, mobile, expectedMemory
+		});
 
     // A pasted transcript uses the same worker and saves to the signed-in Dev owner's LU.
     process.env.RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW = 'YES';

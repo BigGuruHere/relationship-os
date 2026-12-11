@@ -82,7 +82,7 @@ Validate first/returning greetings and natural use of startup context on the ded
 
 ### Dorian telephone continuity
 
-Validate VAL-6's Dev outbound self-call, including confirmed provider registration, same-account recall and a missed call. After the dial path is proven, VAL-9 can add caller-requested scheduling to the same outbound path.
+Validate VAL-6's Dev outbound self-call, including confirmed provider registration, same-account recall and a missed call. After the dial path is proven, verify VAL-9 caller-requested scheduling on hosted Dev. Measure the delay between the booked time and first ring before enabling callbacks beyond Dev.
 
 Validate app → phone → app in hosted DEV for two existing accounts with verified mobiles, including cross-channel consent, callbacks during processing, and exact source attribution. Replay first call → returning call → verified app activation for phone-first Foundation accounts. Exercise the existing SMS invitation and callback path independently. See [telephone continuity](foundation/DORIAN_TELEPHONE_CONTINUITY.md).
 

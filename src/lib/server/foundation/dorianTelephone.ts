@@ -2,13 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { prisma } from '$lib/db';
 import type { DorianFoundationCall } from '@prisma/client';
 import {
-	callerHasAcceptedCurrentTerms, conversationalPolicyEnabled, currentDorianTelephonePolicy,
+	callerHasAcceptedCurrentTerms, conversationalPolicyEnabled, currentDorianTelephonePolicy, currentRelishPolicy,
 	savePolicyAcceptance
 } from '$lib/server/core/relishCallPolicy';
 import { enqueueCurrentPolicySms, kickQueuedPolicySms } from '$lib/server/core/relishPolicySms';
 import { verificationPhone, sameMac } from './exchangeCrypto';
 import { dorianTelephoneMobile, findVerifiedDorianTelephoneChannel, resolveDorianTelephoneCaller } from './accountChannels';
-import { dorianConsentVersion, dorianUnverifiedPhoneGeneration, dorianPhoneFirstEnabled, dorianProcessingMessage, dorianProviderWindowMs, foundationDorianPhoneAgent } from './dorianCallConfig';
+import { dorianConsentVersion, dorianUnverifiedPhoneGeneration, dorianPhoneFirstEnabled, dorianProcessingMessage, dorianProviderWindowMs, foundationDorianAgent, foundationDorianPhoneAgent } from './dorianCallConfig';
 import { dorianCallProcessing, dorianRegistrationDelay, prepareDorianCall, refreshDorianConfigOnDemand } from './dorianCalls';
 import { FoundationDenied } from './internal';
 import { withDorianCallAccount } from './policy';
@@ -17,7 +17,8 @@ import { dorianGreetingName } from '../integrations/elevenlabs/foundationCallCon
 import { phoneConsentCopy, renderDorianGreeting } from '../integrations/elevenlabs/foundationScenarioCopy';
 
 import { readDorianNames } from './dorianPreferredName';
-import { dorianConversationIdPattern, dorianOutboundPrefix, dorianTelephoneSession } from './dorianCallSession';
+import type { CallbackTime } from './dorianCallbackTime';
+import { dorianBrowserSession, dorianConversationIdPattern, dorianOutboundPrefix, dorianTelephoneSession } from './dorianCallSession';
 
 function phoneEnvelope(firstMessage: string | null, dynamicVariables: Record<string, unknown>) {
 	return { type: 'conversation_initiation_client_data', dynamic_variables: dynamicVariables,
@@ -133,25 +134,39 @@ export async function startFoundationTelephoneCall(input: {
 }
 
 export class DorianOutboundError extends Error {
-	constructor(readonly status: 404 | 409 | 502, message: string) {
+	constructor(readonly status: 404 | 409 | 502, message: string,
+		readonly reason?: 'BUSY' | 'EXPIRED' | 'UNCONFIRMED') {
 		super(message);
 	}
 }
 
 // The server supplies the signed-in owner, agent and reservation. Reuse the
 // telephone account lock so inbound and outbound cannot reserve the same slot.
-export async function reserveDorianOutboundCall(ownerUserId: string, agentId: string, reference: string) {
+export type ScheduledDorianDestination = {
+	vaultId: string;
+	epoch: number;
+	phoneChannelId: string;
+	phoneChannelGeneration: number;
+};
+
+export async function reserveDorianOutboundCall(
+	ownerUserId: string, agentId: string, reference: string, expected?: ScheduledDorianDestination
+) {
 	const policy = currentDorianTelephonePolicy();
 	if (agentId !== foundationDorianPhoneAgent() || !reference.startsWith(dorianOutboundPrefix))
 		throw new FoundationDenied();
 	if (!policy.valid || !conversationalPolicyEnabled())
 		throw new DorianOutboundError(409, 'The current Dorian telephone terms are unavailable.');
 	return withDorianCallAccount(ownerUserId, async (tx, root) => {
+		if (expected && (root.vaultId !== expected.vaultId || root.epoch !== expected.epoch))
+			throw new FoundationDenied();
 		if (await dorianCallProcessing(tx, ownerUserId, root.vaultId, root.epoch))
-			throw new DorianOutboundError(409, 'A previous call is still active or processing.');
+			throw new DorianOutboundError(409, 'A previous call is still active or processing.', 'BUSY');
 		if (!await callerHasAcceptedCurrentTerms(ownerUserId, policy, tx))
 			throw new DorianOutboundError(409, 'Accept the current terms on an incoming Dorian call first.');
-		const channel = await findVerifiedDorianTelephoneChannel(tx, ownerUserId);
+		const channel = expected
+			? { id: expected.phoneChannelId, generation: expected.phoneChannelGeneration }
+			: await findVerifiedDorianTelephoneChannel(tx, ownerUserId);
 		if (!channel)
 			throw new DorianOutboundError(409, 'This test requires one verified mobile on your Dev account.');
 		const self = await tx.foundationSubject.findUnique({
@@ -165,6 +180,51 @@ export async function reserveDorianOutboundCall(ownerUserId: string, agentId: st
 			phonePolicyVersion: policy.version, consentVersion: dorianConsentVersion,
 			nextAttemptAt: new Date(Date.now() + 60_000)
 		} });
+	});
+}
+
+// The phone and browser tools share the same server-issued call credentials.
+export async function reserveDorianCallback(input: {
+	conversationId: string; sessionToken: string; time: CallbackTime
+}) {
+	const recorded = await prisma.dorianFoundationCall.findUnique({ where:
+		input.conversationId.startsWith(dorianOutboundPrefix) ? { outboundReference: input.conversationId } :
+			{ conversationId: input.conversationId }
+	});
+	if (!recorded || recorded.conversationId.startsWith(dorianOutboundPrefix)) throw new FoundationDenied();
+	const telephone = Boolean(recorded.phoneChannelId);
+	const expectedAgent = telephone ? foundationDorianPhoneAgent() : foundationDorianAgent();
+	const token = telephone ? dorianTelephoneSession(recorded) : dorianBrowserSession(recorded);
+	if (recorded.agentId !== expectedAgent || !sameMac(input.sessionToken, token)) throw new FoundationDenied();
+
+	return withDorianCallAccount(recorded.ownerUserId, async (tx, root) => {
+		const call = await tx.dorianFoundationCall.findUnique({ where: { id: recorded.id } });
+		const phonePolicy = currentDorianTelephonePolicy();
+		const sourcePolicy = telephone ? phonePolicy : currentRelishPolicy();
+		if (!call || call.state !== 'QUEUED' || call.sourceId || call.lease ||
+			call.vaultId !== root.vaultId || call.epoch !== root.epoch ||
+			call.consentVersion !== dorianConsentVersion ||
+			Date.now() - call.createdAt.getTime() >= dorianProviderWindowMs ||
+			(telephone && call.phonePolicyVersion !== phonePolicy.version))
+			throw new FoundationDenied();
+		if (!conversationalPolicyEnabled() || !phonePolicy.valid || !sourcePolicy.valid ||
+			!await callerHasAcceptedCurrentTerms(call.ownerUserId, sourcePolicy, tx) ||
+			(!telephone && !await callerHasAcceptedCurrentTerms(call.ownerUserId, phonePolicy, tx)))
+			return { status: 'PHONE_TERMS_REQUIRED' } as const;
+
+		// A recognised provisional number gives continuity for inbound calls only.
+		const channel = telephone
+			? call.phoneChannelId && call.phoneChannelGeneration !== null && call.phoneChannelGeneration !== dorianUnverifiedPhoneGeneration
+				? { id: call.phoneChannelId, generation: call.phoneChannelGeneration } : null
+			: await findVerifiedDorianTelephoneChannel(tx, call.ownerUserId);
+		if (!channel || !await dorianTelephoneMobile(tx, call.ownerUserId, channel.id, channel.generation))
+			return { status: 'VERIFIED_MOBILE_REQUIRED' } as const;
+		const existing = await tx.dorianScheduledCallback.findUnique({ where: { sourceCallId: call.id } });
+		if (existing) return { status: existing.requestKey === input.time.requestKey ? 'BOOKING' : 'ALREADY_BOOKED', booking: existing } as const;
+		const booking = await tx.dorianScheduledCallback.create({ data: {
+			sourceCallId: call.id, phoneChannelId: channel.id, phoneChannelGeneration: channel.generation, ...input.time
+		} });
+		return { status: 'BOOKING', booking } as const;
 	});
 }
 

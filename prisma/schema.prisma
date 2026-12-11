@@ -4998,8 +4998,33 @@ model DorianFoundationCall {
   phonePolicyVersion String?
   owner          User     @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
 
+  scheduledCallback DorianScheduledCallback?
+
   @@index([state, nextAttemptAt])
   @@index([ownerUserId, createdAt])
+}
+
+model DorianScheduledCallback {
+  id                     String @id @default(uuid())
+  sourceCallId           String @unique
+  phoneChannelId         String
+  phoneChannelGeneration Int
+  requestKey             String
+  scheduledAt            DateTime @db.Timestamptz(3)
+  timeZone               String
+  state                  DorianScheduledCallbackState @default(PENDING)
+  dispatchStartedAt      DateTime? @db.Timestamptz(3)
+  sourceCall             DorianFoundationCall @relation(fields: [sourceCallId], references: [id], onDelete: Cascade)
+}
+
+enum DorianScheduledCallbackState {
+  PENDING
+  SCHEDULED
+  DIALLING
+  DISPATCHED
+  MISSED
+  FAILED
+  UNCONFIRMED
 }
 
 enum DorianFoundationCallState {

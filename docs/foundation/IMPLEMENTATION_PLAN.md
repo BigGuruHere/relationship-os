@@ -347,3 +347,8 @@ Hosted Dev acceptance: accept the current terms on an incoming call and let it f
 ### Foundation editable call wording
 
 The feature branch removes server-authored defaults and fixed rules from normal phone, in-app and consent-required conversational wording. Verify a published revision appears verbatim in both the preview and live context. With no applicable Console copy, verify that callers hear the ElevenLabs First Message and can accept terms before private recall becomes available. The [editable standing instructions](DORIAN_CONSOLE_SCENARIOS.md#editable-standing-instructions) describe the prompt setup before rollout. No migration. Hosted verification is pending.
+
+
+### VAL-9 Dorian scheduled callback
+
+The feature branch adds a durable callback record and one-off QStash delivery for Dev. The existing outbound service rechecks the verified channel, active account and telephone consent at dispatch. The additive migration has no backfill. Synthetic tests cover authentication, relative time, the signed delivery, early and expired jobs, and duplicate delivery. Hosted timing, Dev tool configuration and real provider verification are pending. See [setup, migration and rollback](DORIAN_SCHEDULED_CALLBACKS.md).

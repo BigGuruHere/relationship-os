@@ -11,6 +11,10 @@ Exchange and notes follow-up is implemented on `feature/exchange-voice-note-foll
 
 `fix/context-neutral-navigation` removes the shared context picker and uses global navigation destinations on desktop and mobile, including Operator Tools and Manage Users. Context-specific workflows retain their own routes, permissions and data scope. The operator reports that DEV and PROD accounts were reset. No database change is required for this navigation update.
 
+## Dorian scheduled callback
+
+VAL-9 is implemented on `feat/dorian-scheduled-callbacks`. The Dev-only tool saves one confirmed callback per conversation and uses signed, one-off QStash delivery to run the existing outbound path. Hosted timing and real provider verification are pending. See [Dev setup and acceptance](foundation/DORIAN_SCHEDULED_CALLBACKS.md).
+
 ## Dorian editable call wording
 
 On `fix/dorian-editable-call-instructions`, normal Foundation call greetings, context and conversational instructions use published Console wording or the ElevenLabs prompt and First Message. Relish no longer injects conversational defaults or fixed rules into these calls. Consent and recall enforcement remain server-side. Hosted verification is pending.

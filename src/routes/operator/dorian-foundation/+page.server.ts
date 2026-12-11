@@ -1,3 +1,4 @@
+import { canTestDorianOutbound, DorianOutboundError, startDorianOutbound } from '$lib/server/foundation/dorianOutbound';
 import { wakeDorianDispatch } from '$lib/server/foundation/dorianCalls';
 import { randomUUID } from 'node:crypto';
 import { error, fail, redirect } from '@sveltejs/kit';
@@ -77,20 +78,22 @@ export const load: PageServerLoad = async ({ locals, url, setHeaders }) => {
 			state: true,
 			analysisIssue: true,
 			sourceId: true,
-			phoneChannelId: true
+			phoneChannelId: true,
+			outboundReference: true
 		}
 	});
 	return {
+		canTestOutbound: canTestDorianOutbound(locals, url),
 		importId: locals.env === 'dev' && dorianAutomaticLuEnabled() ? randomUUID() : null,
 		defaultUtcTime: new Date().toISOString().slice(0, 16),
-		calls: calls.map(({ id, ownerUserId, conversationId, createdAt, state, analysisIssue, sourceId, phoneChannelId }) => ({
+		calls: calls.map(({ id, ownerUserId, conversationId, createdAt, state, analysisIssue, sourceId, phoneChannelId, outboundReference }) => ({
 			id,
 			ownerUserId,
 			at: createdAt.toISOString(),
 			state,
 			analysisIssue: dorianAnalysisIssueForReview(state, analysisIssue),
 			canReview: Boolean(sourceId),
-			channel: conversationId.startsWith(dorianImportPrefix)
+			channel: outboundReference ? 'Outbound telephone' : conversationId.startsWith(dorianImportPrefix)
 				? 'Transcript import'
 				: phoneChannelId
 					? 'Telephone'
@@ -100,6 +103,17 @@ export const load: PageServerLoad = async ({ locals, url, setHeaders }) => {
 };
 
 export const actions: Actions = {
+	testOutbound: async ({ locals, url, request, fetch }) => {
+		if (request.headers.get('origin') !== url.origin) throw error(403, 'Submit from Dorian conversation reviews.');
+		try {
+			await startDorianOutbound(locals, url, fetch);
+			return { outboundMessage: 'Call requested. Check your mobile.' };
+		} catch (cause) {
+			if (cause instanceof DorianOutboundError) return fail(cause.status, { outboundMessage: cause.message });
+			if (cause instanceof FoundationDenied) return fail(409, { outboundMessage: 'Your Dev account is unavailable for this call.' });
+			throw cause;
+		}
+	},
 	preview: async ({ locals, url, request }) => {
 		requireImport(locals, url, request);
 		const draft = readDraft(await request.formData());

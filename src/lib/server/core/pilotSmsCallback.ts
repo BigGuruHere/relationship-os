@@ -1,3 +1,4 @@
+import { dialElevenLabsSip } from '$lib/server/integrations/elevenlabs/outboundCall';
 import { configureDorianCall, safeFirstMessage, fetchPublishedDorianConfig } from '$lib/server/integrations/elevenlabs/dorianControlPlane';
 // Stage 8.18: single-use QR -> signed SMS -> provisional telephone identity -> outbound SIP.
 // A scan alone never triggers a callback. SMS source is a recognition hint, not login proof.
@@ -261,16 +262,12 @@ export async function consumePilotSmsForCallback(input: { messageId: string; fro
     const firstMessage = safeFirstMessage(projected.firstMessage, policy);
     processingStage = 'ELEVENLABS_REQUEST';
     trace('elevenlabs.requested', undefined, invitation.id);
-    const apiResult = await fetch('https://api.elevenlabs.io/v1/convai/sip-trunk/outbound-call', {
-      method: 'POST', headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY!, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ agent_id: session.agentId,
-        agent_phone_number_id: process.env.ELEVENLABS_OUTBOUND_PHONE_NUMBER_ID,
-        to_number: phone, conversation_initiation_client_data: {
-          dynamic_variables: withConsentGate(projected.dynamicVariables, policy),
-          ...(firstMessage ? { conversation_config_override: { agent: { first_message: firstMessage } } } : {})
-        } }),
-      signal: AbortSignal.timeout(20000)
-    });
+    const apiResult = await dialElevenLabsSip({ agent_id: session.agentId,
+      agent_phone_number_id: process.env.ELEVENLABS_OUTBOUND_PHONE_NUMBER_ID,
+      to_number: phone, conversation_initiation_client_data: {
+        dynamic_variables: withConsentGate(projected.dynamicVariables, policy),
+        ...(firstMessage ? { conversation_config_override: { agent: { first_message: firstMessage } } } : {})
+      } });
     if (!apiResult.ok) {
       logPilotSmsCallback('elevenlabs.rejected', { requestId: input.requestId, invitationId: invitation.id,
         environment: input.environment, providerStatus: apiResult.status }, 'warn');

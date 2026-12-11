@@ -6,17 +6,18 @@ import { prisma, type AppTransactionClient } from '$lib/db';
 import { fetchElevenLabsConversation } from '$lib/server/integrations/elevenlabs/conversation';
 import { capturedPeopleConversation } from '$lib/server/integrations/elevenlabs/peopleWebNote';
 import { AssessmentError, type AssessmentStagePanel } from '$lib/server/livingUnderstanding/semanticAssessment';
-import { readDorianRecentConversation, saveDorianSelfConversation } from './conversations';
+import { readDorianRecentConversation, saveDorianLastCallSummary, saveDorianSelfConversation } from './conversations';
 import {
 	dorianAutomaticLuEnabled, dorianConsentVersion, dorianIndependentEvidenceReviewEnabled,
-	dorianProviderWindowMs, foundationDorianAgent
+	dorianProviderWindowMs, dorianProcessingMessage, foundationDorianAgent
 } from './dorianCallConfig';
 import { aad, FoundationConflict } from './evidenceRecords';
+import { dorianOutboundPrefix } from './dorianCallSession';
 import { readDorianNames } from './dorianPreferredName';
 import { FoundationDenied } from './internal';
 import { runFoundationConversationAssessment } from './luAssessment';
 import { automaticallyApplyDorianLu, readDorianContinuity } from './livingUnderstanding';
-import { foundationCallInitiation, type FoundationCallPurpose } from '../integrations/elevenlabs/foundationCallContext';
+import { dorianGreetingName, foundationCallInitiation, type FoundationCallPurpose } from '../integrations/elevenlabs/foundationCallContext';
 import { readFoundationDorianScenarios, syncFoundationDorianConfigSnapshots } from '../integrations/elevenlabs/dorianControlPlane';
 import { foundationScenarioCopy } from '../integrations/elevenlabs/foundationScenarioCopy';
 import { resolveDorianCallAccess, withFoundationAccess, type FoundationAccess } from './policy';
@@ -32,12 +33,21 @@ export function dorianCallProcessing(db: Pick<AppTransactionClient, 'dorianFound
 
 export class DorianCallProcessing extends Error {}
 
+async function webProcessingMessage(tx: AppTransactionClient, access: FoundationAccess) {
+	const name = dorianGreetingName(await readDorianNames(tx, access));
+	return dorianProcessingMessage(name, 'try again');
+}
+
+export function readDorianWebProcessingMessage(access: FoundationAccess) {
+	return withFoundationAccess(access, 'READ', tx => webProcessingMessage(tx, access));
+}
+
 export function registerDorianCall(access: FoundationAccess, agentId: string, conversationId: string) {
 	return withFoundationAccess(access, 'READ', async (tx) => {
 		if (agentId !== foundationDorianAgent() || !/^conv_[a-z0-9_-]{1,235}$/i.test(conversationId))
 			throw new FoundationDenied();
 		if (await dorianCallProcessing(tx, access.ownerUserId, access.vaultId, access.epoch))
-			throw new DorianCallProcessing();
+			throw new DorianCallProcessing(await webProcessingMessage(tx, access));
 		const self = await tx.foundationSubject.findFirst({
 			where: { selfUserId: access.ownerUserId, kind: 'PERSON', state: 'ACTIVE' }, select: { id: true }
 		});
@@ -146,6 +156,12 @@ export async function processDorianFoundationCall(fetchConversation = fetchEleve
 	});
 	if (!claim.count) return true;
 	const where = { id: call.id, state: 'QUEUED' as const, lease };
+	// A dial request may time out or the process may restart before ElevenLabs returns
+	// its ID. Expire that reservation without fetching a synthetic conversation.
+	if (call.conversationId.startsWith(dorianOutboundPrefix)) {
+		await prisma.dorianFoundationCall.updateMany({ where, data: { state: 'INCOMPLETE', lease: null } });
+		return true;
+	}
 	const after = (ms: number) => new Date(Date.now() + ms);
 	const grant = { kind: 'worker' as const, lease };
 	const stageReview: AssessmentStagePanel[] = [];
@@ -196,6 +212,9 @@ export async function processDorianFoundationCall(fetchConversation = fetchEleve
 			resolveDorianCallAccess(call.id, grant, 'STORE_LU_CANDIDATE')
 		]);
 		const automatic = dorianAutomaticLuEnabled();
+		// While LU runs, prepare the optional handoff under the same worker lease.
+		// Settle it before releasing the call; a failed handoff never fails LU processing.
+		const handoff = automatic ? saveDorianLastCallSummary(prepare).catch(() => {}) : undefined;
 		const result = await runFoundationConversationAssessment(prepare, store, call.subjectId, sourceId,
 			call.runKey, { method: automatic ? 'BROKER' : 'SELF_TOPICS', stageReview, failureReference: randomUUID(), allowPartial: automatic,
 				saveBrokerTopics: automatic && !dorianIndependentEvidenceReviewEnabled(),
@@ -204,7 +223,7 @@ export async function processDorianFoundationCall(fetchConversation = fetchEleve
 					compose: 'Writing topic updates',
 					audit: 'Checking structure and evidence'
 				}[stage])
-			});
+			}).finally(() => handoff);
 		if (automatic && result.outcome === 'READY') {
 			await progress('Saving Living Understanding');
 			const approval = await resolveDorianCallAccess(call.id, grant, 'APPROVE_LU');

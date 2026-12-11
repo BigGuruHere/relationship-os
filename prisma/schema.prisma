@@ -4975,12 +4975,14 @@ model DorianFoundationCall {
   analysisStage  String?
   analysisIssue  String?
   analysisFindingsEnc String?
+  lastCallSummaryEnc String?
   id             String   @id @default(uuid())
   ownerUserId    String
   vaultId        String
   epoch          Int
   subjectId      String
   conversationId String   @unique
+  outboundReference String? @unique
   agentId        String
   consentVersion Int
   createdAt      DateTime @default(now()) @db.Timestamptz(3)

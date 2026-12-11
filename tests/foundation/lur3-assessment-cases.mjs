@@ -86,7 +86,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 	const env = ['DATING_REVISION_MODEL', 'OPENAI_API_KEY', 'RELISH_FOUNDATION_LU_REVIEW', 'APP_ORIGIN_DEV',
 		'RELISH_FOUNDATION_DORIAN', 'RELISH_FOUNDATION_DORIAN_AGENT_ID', 'RELISH_FOUNDATION_DORIAN_TOOL_SECRET',
 		'RELISH_FOUNDATION_DORIAN_AUTO_LU', 'RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW',
-		'ELEVENLABS_API_KEY', 'APP_ORIGIN', 'RAILWAY_ENVIRONMENT_ID', 'RELISH_LEGAL_DOCUMENTS_PUBLISHED',
+		'ELEVENLABS_API_KEY', 'ELEVENLABS_OUTBOUND_PHONE_NUMBER_ID', 'APP_ORIGIN', 'RAILWAY_ENVIRONMENT_ID', 'RELISH_LEGAL_DOCUMENTS_PUBLISHED',
 		'ELEVENLABS_TOOL_SECRET', 'RELISH_PILOT_TERMS_VERSION', 'RELISH_PILOT_CONVERSATIONAL_TERMS', 'RELISH_FOUNDATION_DORIAN_PHONE_AGENT_ID',
 		'RELISH_CONTROL_PLANE_ENABLED', 'RELISH_CONTROL_PLANE_ENV', 'RELISH_FOUNDATION_DORIAN_CONSOLE',
 		'RELISH_DORIAN_PHONE_FIRST', 'RELISH_EXCHANGE_REALM', 'RELISH_EXCHANGE_TEST_PHONES', 'RELISH_EXCHANGE_BROWSER_ENABLED',
@@ -101,6 +101,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 	let brokerTopicTimeout;
 	let brokerEvidenceTimeout;
 	const brokerRequests = [];
+	let summaryRequests = 0;
 	let brokerRepairTimedOut = false;
 	let rejectEdit = false;
 	let rejectAssessment = false;
@@ -114,6 +115,18 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		const prompt = body.messages[1].content.split(
 			'\n\nReturn strict JSON matching this schema:'
 		)[0];
+		if (body.messages[0].content.startsWith('Create a private next-call handoff')) {
+			summaryRequests++;
+			if (phase === 'dorian-quiet') throw new DOMException('Synthetic handoff timeout', 'TimeoutError');
+			const turns = JSON.parse(prompt);
+			const ownerTurn = turns.find(turn => turn.role === 'OWNER' && /marketing collaborator|documentary editor/.test(turn.text));
+			const items = ownerTurn ? [{
+				text: ownerTurn.text.includes('documentary editor') ? 'The caller is now looking for a documentary editor.' :
+					'The caller is looking for a marketing collaborator.',
+				turnId: ownerTurn.id
+			}, { text: 'Unsupported item from the agent.', turnId: turns.find(turn => turn.role === 'AGENT').id }] : [];
+			return Response.json({ choices: [{ message: { content: JSON.stringify({ items }) } }] });
+		}
 		if (process.env.RELISH_FOUNDATION_DORIAN_AUTO_LU === 'YES') {
       if (process.env.RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW !== 'YES')
         assert.doesNotMatch(body.messages[0].content, /^(Extract the supported new|Repair only the indicated evidence problems)/);
@@ -760,10 +773,10 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 			await db.query('UPDATE "DorianFoundationCall" SET "nextAttemptAt"=$1 WHERE "conversationId"=$2',
 				[new Date(0), conversationId]);
 		}
-		async function finishCall(conversationId, agentId, signingKey = 'synthetic-post-call-secret') {
+		async function finishCall(conversationId, agentId, signingKey = 'synthetic-post-call-secret', type = 'post_call_transcription') {
 			const postCall = await vite.ssrLoadModule('/src/routes/api/webhooks/elevenlabs/+server.ts');
 			const url = new URL('/api/webhooks/elevenlabs', origin);
-			const body = JSON.stringify({ type: 'post_call_transcription', data: {
+			const body = JSON.stringify({ type, data: {
 				conversation_id: conversationId, agent_id: agentId,
 				transcript: [{ role: 'user', message: 'Fixture participant speech.' }]
 			} });
@@ -1051,7 +1064,10 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 			termsUrl: 'https://doriankreed.com/legal/terms/',
 			privacyUrl: 'https://doriankreed.com/legal/privacy/'
 		}]);
-		assert.equal((await startTelephone('conv_phone_first_busy')).mode, 'PROCESSING_ONLY');
+		const pendingBusy = await startTelephone('conv_phone_first_busy');
+		assert.equal(pendingBusy.mode, 'PROCESSING_ONLY');
+		assert.equal(pendingBusy.payload.conversation_config_override.agent.first_message,
+			'Hi there, I’m just processing our last conversation. Would you be able to call me back in a few minutes?');
 		assert.equal((await (await finishCall(phoneVars.conversation_id, 'synthetic-phone-agent')).json()).status, 'foundation_call_recorded');
 		process.env.RELISH_FOUNDATION_DORIAN_AUTO_LU = 'YES';
 		process.env.RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW = 'YES';
@@ -1120,7 +1136,10 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.match(returningPhone.payload.dynamic_variables.call_instruction, /^Keep the return call relaxed\./);
 		assert.match(returningPhone.payload.dynamic_variables.living_understanding, /looking for a marketing collaborator/);
 		assert.doesNotMatch(JSON.stringify(returningPhone.payload.dynamic_variables), /equity/i);
-		assert.equal(returningPhone.payload.dynamic_variables.last_call_summary, '');
+		assert.equal(returningPhone.payload.dynamic_variables.last_call_summary, '- The caller is looking for a marketing collaborator.');
+		assert.equal(summaryRequests, 1);
+		assert.ok(firstAnalysed.lastCallSummaryEnc);
+		assert.doesNotMatch(firstAnalysed.lastCallSummaryEnc, /marketing collaborator/);
 
 		process.env.RELISH_EXCHANGE_TEST_PHONES = mobile;
 		const signupUrl = new URL('https://dev.relish.live/auth/register/phone');
@@ -1145,6 +1164,13 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.equal((await db.query('SELECT status FROM "FoundationAccountChannel" WHERE id=$1',
 			[phoneRow.phoneChannelId])).rows[0].status, 'VERIFIED');
 		assert.equal((await db.query('SELECT "userId" FROM "Session" WHERE "userId"=$1', [phoneOwner])).rows.length, 1);
+		const verifiedBusy = await startTelephone('conv_phone_verified_busy');
+		assert.equal(verifiedBusy.mode, 'PROCESSING_ONLY');
+		assert.equal(verifiedBusy.payload.conversation_config_override.agent.first_message,
+			'Hi Charlie, I’m just processing our last conversation. Would you be able to call me back in a few minutes?');
+		assert.equal(verifiedBusy.payload.dynamic_variables.relish_network_session, 'PROCESSING_NO_SESSION');
+		assert.equal(verifiedBusy.payload.dynamic_variables.living_understanding, undefined);
+
 		assert.equal((await signupAction('activate', { ...credentials, code })).status, 400);
 		await db.query(`UPDATE "DorianFoundationCall" SET state='INCOMPLETE' WHERE "conversationId"=$1`, ['conv_phone_first_return']);
 		const activatedParticipant = { ...participant, sessionId: 'phone-owner-browser-session', user: { id: phoneOwner } };
@@ -1155,7 +1181,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.equal(appContinuation.response.initiation.dynamicVariables.user_name, 'Charlie');
 		assert.match(appContinuation.response.initiation.dynamicVariables.living_understanding, /looking for a marketing collaborator/);
 		assert.doesNotMatch(JSON.stringify(appContinuation.response.initiation.dynamicVariables), /equity/i);
-		assert.equal(appContinuation.response.initiation.dynamicVariables.last_call_summary, '');
+		assert.equal(appContinuation.response.initiation.dynamicVariables.last_call_summary, '- The caller is looking for a marketing collaborator.');
 		phase = 'dorian-correction';
 		delete process.env.RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW;
 		// The provider event reaches the shared queue without a browser callback.
@@ -1200,7 +1226,10 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		}
 		// The app also waits behind a captured job while it is queued for analysis.
 		await db.query('UPDATE "DorianFoundationCall" SET state=$1 WHERE "conversationId"=$2', ['QUEUED', appId]);
-		assert.equal((await launch('automatic app must wait', activatedParticipant)).response.status, 409);
+		const busyApp = (await launch('automatic app must wait', activatedParticipant)).response;
+		assert.equal(busyApp.status, 409);
+		assert.equal(busyApp.data.error,
+			'Hi Charlie, I’m just processing our last conversation. Would you be able to try again in a few minutes?');
 		await db.query('UPDATE "DorianFoundationCall" SET state=$1 WHERE "conversationId"=$2', ['REVIEWED', appId]);
 		// Verify the actual initiation responses from both channels after the correction.
 		const correctedPhoneId = 'conv_phone_corrected_return';
@@ -1218,7 +1247,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		for (const launchContext of [phoneContext, context]) {
 			assert.deepEqual(JSON.parse(launchContext.living_understanding), expectedMemory);
 			assert.ok(!Object.hasOwn(launchContext, 'memory_and_identity_context'));
-			assert.equal(launchContext.last_call_summary, '');
+			assert.equal(launchContext.last_call_summary, '- The caller is now looking for a documentary editor.');
 		}
 		// Current recall has moved on, while v1 and its exact source evidence remain inspectable.
 		telephoneReview.url.searchParams.set('revision', '1');
@@ -1247,13 +1276,87 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 			conversation_id: appRecall.conversationId, agent_id: 'synthetic-agent', status: 'done',
 			transcript: [{ role: 'agent', message: 'Hello.' }, { role: 'user', message: 'Hello.' }]
 		})), true);
-		const quietRow = (await db.query('SELECT id, state FROM "DorianFoundationCall" WHERE "conversationId"=$1',
+		const quietRow = (await db.query('SELECT id, state, "lastCallSummaryEnc" FROM "DorianFoundationCall" WHERE "conversationId"=$1',
 			[appRecall.conversationId])).rows[0];
 		assert.equal(quietRow.state, 'NO_CHANGE');
+		assert.equal(quietRow.lastCallSummaryEnc, null);
+		const afterSummaryTimeout = await startTelephone('conv_after_summary_timeout');
+		assert.equal(afterSummaryTimeout.payload.dynamic_variables.last_call_summary, '');
+		await db.query('UPDATE "DorianFoundationCall" SET state=$1 WHERE "conversationId"=$2',
+			['INCOMPLETE', 'conv_after_summary_timeout']);
 		const listedAppCall = (await listReviews.load(reviewListEvent)).calls.find(call => call.id === quietRow.id);
 		assert.equal(listedAppCall.channel, 'In-app');
 		assert.equal(listedAppCall.ownerUserId, phoneOwner);
 		assert.equal(await count('FoundationLuRevision'), revisionsBeforeQuiet);
+
+		// Dev outbound is an owner-only self-call, with the same recall and ingestion as inbound.
+		process.env.ELEVENLABS_OUTBOUND_PHONE_NUMBER_ID = 'synthetic-outbound-number-id';
+		const outboundUrl = new URL('/operator/dorian-foundation', process.env.APP_ORIGIN_DEV);
+		const outboundLocals = { ...activatedParticipant, env: 'dev', user: { id: phoneOwner, role: 'owner' } };
+		let dialRequests = 0;
+		let requestBody;
+		const outboundConversation = 'conv_dev_outbound_test';
+		function outboundAction(locals = outboundLocals, fetcher = async (destination, init) => {
+			dialRequests++;
+			assert.equal(destination, 'https://api.elevenlabs.io/v1/convai/sip-trunk/outbound-call');
+			requestBody = JSON.parse(init.body);
+			return Response.json({ success: true, conversation_id: outboundConversation });
+		}, requestOrigin = outboundUrl.origin) {
+			return listReviews.actions.testOutbound({
+				locals, url: outboundUrl, fetch: fetcher,
+				request: new Request(outboundUrl, {
+					method: 'POST', headers: { origin: requestOrigin },
+					body: new URLSearchParams({ to_number: '+61491570000', ownerUserId: 'other' })
+				})
+			});
+		}
+		assert.equal((await outboundAction({ ...outboundLocals, env: 'prod' })).status, 404);
+		assert.equal((await outboundAction({ ...outboundLocals, user: { id: phoneOwner, role: 'member' } })).status, 404);
+		await assert.rejects(outboundAction(outboundLocals, undefined, 'https://wrong.example'), status(403));
+		assert.equal(dialRequests, 0);
+		assert.match((await outboundAction()).outboundMessage, /Call requested/);
+		assert.equal(dialRequests, 1);
+		assert.equal(requestBody.to_number, mobile);
+		assert.equal(requestBody.agent_id, 'synthetic-phone-agent');
+		assert.equal(requestBody.agent_phone_number_id, 'synthetic-outbound-number-id');
+		assert.equal(requestBody.async, true);
+		assert.deepEqual(JSON.parse(requestBody.conversation_initiation_client_data.dynamic_variables.living_understanding), expectedMemory);
+		assert.doesNotMatch(requestBody.conversation_initiation_client_data.conversation_config_override.agent.first_message, /Charlie|documentary/);
+		assert.equal((await outboundAction()).status, 409);
+		assert.equal(dialRequests, 1);
+		const outboundRow = (await db.query('SELECT * FROM "DorianFoundationCall" WHERE "conversationId"=$1', [outboundConversation])).rows[0];
+		assert.equal(outboundRow.ownerUserId, phoneOwner);
+		assert.equal(outboundRow.outboundReference, requestBody.conversation_initiation_client_data.dynamic_variables.conversation_id);
+		assert.equal((await startTelephone(outboundConversation)).mode, 'UNRESOLVED');
+		assert.equal((await (await finishCall(outboundConversation, 'synthetic-phone-agent')).json()).status, 'foundation_call_recorded');
+		await makeCallDue(outboundConversation);
+		assert.equal(await processDorianFoundationCall(async conversationId => {
+			assert.equal(conversationId, outboundConversation);
+			return {
+				conversation_id: outboundConversation, agent_id: 'synthetic-phone-agent', status: 'done',
+				transcript: [{ role: 'agent', message: 'Hello.' }, { role: 'user', message: 'Hello.' }]
+			};
+		}), true);
+		const finishedOutbound = (await db.query('SELECT state, "sourceId" FROM "DorianFoundationCall" WHERE id=$1', [outboundRow.id])).rows[0];
+		assert.equal(finishedOutbound.state, 'NO_CHANGE');
+		assert.ok(finishedOutbound.sourceId);
+		assert.equal((await listReviews.load(reviewListEvent)).calls.find(call => call.id === outboundRow.id).channel, 'Outbound telephone');
+
+		// An ambiguous network result is never dialled again by the worker.
+		const uncertain = await outboundAction(outboundLocals, async () => { throw new Error('Synthetic network timeout'); });
+		assert.equal(uncertain.status, 502);
+		assert.equal((await outboundAction()).status, 409);
+		const pendingOutbound = (await db.query('SELECT "conversationId" FROM "DorianFoundationCall" WHERE "ownerUserId"=$1 AND state=$2 AND "outboundReference"="conversationId"', [phoneOwner, 'QUEUED'])).rows[0];
+		await makeCallDue(pendingOutbound.conversationId);
+		assert.equal(await processDorianFoundationCall(async () => assert.fail('A local outbound reference must never be fetched.')), true);
+		assert.equal((await db.query('SELECT state FROM "DorianFoundationCall" WHERE "conversationId"=$1', [pendingOutbound.conversationId])).rows[0].state, 'INCOMPLETE');
+		const missedId = 'conv_dev_outbound_no_answer';
+		const missed = await outboundAction(outboundLocals, async () => Response.json({ success: true, conversation_id: missedId }));
+		assert.match(missed.outboundMessage, /Call requested/);
+		assert.equal((await (await finishCall(missedId, 'synthetic-phone-agent', undefined, 'call_initiation_failure')).json()).status,
+			'foundation_call_incomplete');
+		assert.deepEqual((await db.query('SELECT state, "sourceId" FROM "DorianFoundationCall" WHERE "conversationId"=$1', [missedId])).rows[0],
+			{ state: 'INCOMPLETE', sourceId: null });
 
     // A pasted transcript uses the same worker and saves to the signed-in Dev owner's LU.
     process.env.RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW = 'YES';

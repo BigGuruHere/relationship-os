@@ -12,4 +12,6 @@ export async function applyDorianPhoneFirstMigration(db) {
 	await db.exec(await readFile('prisma/migrations/20261124020000_dorian_phone_first/migration.sql', 'utf8'));
 	await db.exec(await readFile('prisma/migrations/20261201010000_dorian_analysis_progress/migration.sql', 'utf8'));
 	await db.exec(await readFile('prisma/migrations/20261201020000_dorian_live_findings/migration.sql', 'utf8'));
+	await db.exec(await readFile('prisma/migrations/20261211010000_dorian_last_call_summary/migration.sql', 'utf8'));
+	await db.exec(await readFile('prisma/migrations/20261211020000_dorian_outbound_calls/migration.sql', 'utf8'));
 }

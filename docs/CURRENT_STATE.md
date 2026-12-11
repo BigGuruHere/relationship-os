@@ -11,6 +11,14 @@ Exchange and notes follow-up is implemented on `feature/exchange-voice-note-foll
 
 `fix/context-neutral-navigation` removes the shared context picker and uses global navigation destinations on desktop and mobile, including Operator Tools and Manage Users. Context-specific workflows retain their own routes, permissions and data scope. The operator reports that DEV and PROD accounts were reset. No database change is required for this navigation update.
 
+## Dorian last-call handoff
+
+Implemented on `feat/dorian-last-call-summary`, pending merge and hosted verification. Automatic Foundation calls can supply up to three current items from the latest eligible call to the existing `last_call_summary` variable on phone and web. This is optional context and independent of the Living Understanding. The additive migration stores an encrypted, source-version-bound recap.
+
+## Dorian outbound telephone test
+
+VAL-6 is implemented on `feat/foundation-outbound-calls`. A signed-in Dev owner can request one outbound call to their own verified mobile from Dorian conversation reviews. Existing telephone consent, the participant's startup recall and private post-call processing apply. Hosted Dev verification is pending.
+
 ## Dorian browser voice test
 
 `feature/dorian-webrtc-dev` adds an owner-only page at `/settings/dorian-voice-test` on the canonical DEV origin. It uses ElevenLabs' JavaScript SDK and WebRTC with a short-lived token issued by Relish. The page requires the existing server-only `ELEVENLABS_API_KEY` and a dedicated, private DEV agent in `RELISH_DORIAN_WEB_TEST_AGENT_ID`. Use an agent with no tools, Relish webhooks or memory ingestion and verify its provider retention settings before speaking. Use synthetic conversation details. Relish sends no contact data and saves no transcript or note in this test. No migration.

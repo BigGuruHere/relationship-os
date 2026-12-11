@@ -246,6 +246,7 @@ Foundation Dorian production access uses the existing feature switch and canonic
 
 - **Preferred name follow-up:** On `fix/foundation-preferred-name`, the existing ElevenLabs name tool supports consented Foundation telephone and browser sessions. The private encrypted self record retains the preference after app activation. Validate phone-only and browser capture, rejected mismatched sessions, consent gating, and subsequent recall. No migration. Reverting the change restores profile-only greetings. Hosted verification is pending.
 
+- **Processing notice follow-up:** On `fix/dorian-friendly-processing`, use a softer message for phone and app waits. The private greeting name is used in the app and for a verified phone channel. Acceptance checks the pending and verified phone notices, the app message, and absent recall on held calls. No migration. Hosted verification is pending.
 - **Single recall field:** On `fix/foundation-single-memory-field`, Foundation phone and app send the approved startup projection as `living_understanding`. The operator confirmed both live prompts use this variable. Tests cover both launch paths, an empty held-call payload, and the legacy contract. No migration. Hosted verification is pending.
 
 - **Effective wording preview:** On `feat/dorian-effective-wording`, read the assembled Foundation wording from an authenticated Relish preview without participant data. Edit introduction wording in the Console; consent, privacy and truthful capability rules remain fixed. Test first, returning and phone consent previews against call assembly. No migration. Roll back the paired updates to restore the earlier wording behavior. Hosted verification is pending.
@@ -326,3 +327,18 @@ On `fix/dorian-broker-topic-save`, the default automatic path takes the authoris
 ### Preserve supported material when topic placement is uncertain
 
 On `fix/dorian-save-supported-placement`, the automatic first-save path treats topic-placement wording as a private warning when fidelity and timing checks pass. Relish selects an existing faithful primary mapping and permits contextual use elsewhere. Changed meaning or timing remains a hold for the affected topics and any related topics. The worker validates the independent set again before saving. Local coverage includes competing homes, a vocabulary mismatch, changed meaning and timing, and an automatic partial save in the disposable database. Hosted verification is pending. No migration or configuration change.
+
+### Dorian last-call handoff
+
+The feature branch adds optional short-term recall to the automatic post-call worker. After a complete authorised call, Relish can save up to three current items, prioritising the caller's stated next steps, decisions and active requests. The encrypted payload is bound to the call and source version and records participant turn references. Both initiating channels use the latest eligible call's handoff in `last_call_summary`. An older summary is not carried forward when the latest eligible call has none. The Living Understanding and its review rules are unchanged.
+
+The nullable column migration leaves existing calls intact. A rollback to previous code can leave the unused column in place. Hosted DEV acceptance is pending. Verify that a phone call's next step reaches the same caller in the browser, a later correction replaces that item for both channels, and a failed summary leaves the normal Living Understanding save and return-call flow available.
+
+
+### VAL-6 Dorian outbound telephone test
+
+The feature branch reuses the existing ElevenLabs SIP service and the Foundation call account lock, startup context and post-call worker. The Dev operator action can call only the signed-in owner's single SMS-verified mobile with current telephone consent. Set `ELEVENLABS_OUTBOUND_PHONE_NUMBER_ID` on Dev to the ElevenLabs phone-number ID for the Dev SIP line. Use the configured Dev Foundation telephone agent. The route is unavailable in Prod and makes no automatic redial attempts.
+
+The additive `outboundReference` migration preserves existing call rows. The reference reserves the account before dialling and protects the session token while the resulting provider conversation ID is linked to the same row. An ambiguous dispatch expires without a second provider request. Rollback can leave the unused column in place.
+
+Hosted Dev acceptance: accept the current terms on an incoming call and let it finish processing. In Dorian conversation reviews select **Call my verified mobile**. Answer on the confirmed Dev line, check eligible recall, say something new, and verify the outbound call appears on the same account and the next conversation can recall its updates. Repeat without answering and verify the call clears without saving a conversation. Caller-requested timing and scheduled execution belong to VAL-9.

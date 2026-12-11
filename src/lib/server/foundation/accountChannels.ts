@@ -85,6 +85,17 @@ export async function resolveDorianTelephoneCaller(value: unknown) {
 	});
 }
 
+// The Dev outbound test accepts just one verified destination. This returns
+// routing metadata only. The dial path revalidates proof before opening the number.
+export async function findVerifiedDorianTelephoneChannel(tx: AppTransactionClient, ownerUserId: string) {
+	const channels = await runFoundationBoundary({ ownerUserId, mode: 'ACCOUNT_CHANNEL' }, () =>
+		tx.foundationAccountChannel.findMany({
+			where: { type: 'PHONE', status: 'VERIFIED' }, select: { id: true, generation: true }, take: 2
+		})
+	);
+	return channels.length === 1 ? channels[0] : null;
+}
+
 // A provisional call binding uses the reserved marker so sending a signup code
 // doesn't invalidate the call. Once claimed it can survive only the first proof.
 export function dorianTelephoneMobile(

@@ -16,7 +16,7 @@ import { dorianGreetingName } from '../integrations/elevenlabs/foundationCallCon
 import { phoneConsentCopy, renderDorianGreeting } from '../integrations/elevenlabs/foundationScenarioCopy';
 
 import { readDorianNames } from './dorianPreferredName';
-import { dorianConversationIdPattern, dorianTelephoneSession } from './dorianCallSession';
+import { dorianConversationIdPattern, dorianOutboundPrefix, dorianTelephoneSession } from './dorianCallSession';
 
 function phoneEnvelope(firstMessage: string, dynamicVariables: Record<string, unknown>) {
 	return { type: 'conversation_initiation_client_data', dynamic_variables: dynamicVariables,
@@ -44,7 +44,7 @@ export async function startFoundationTelephoneCall(input: {
 	if (input.agentId !== foundationDorianPhoneAgent()) return null;
 	const phoneFirst = dorianPhoneFirstEnabled();
 	const unavailable = () => closedPhoneCall('Dorian is temporarily unavailable. Please try again shortly.', false);
-	if (typeof input.conversationId !== 'string' || !dorianConversationIdPattern.test(input.conversationId))
+	if (typeof input.conversationId !== 'string' || !dorianConversationIdPattern.test(input.conversationId) || input.conversationId.startsWith(dorianOutboundPrefix))
 		return phoneFirst ? unavailable() : null;
 	const conversationId = input.conversationId;
 	const policy = currentDorianTelephonePolicy();
@@ -62,7 +62,7 @@ export async function startFoundationTelephoneCall(input: {
 			if (!phone || channel.phone !== phone)
 				throw new FoundationDenied();
 			const known = await tx.dorianFoundationCall.findUnique({ where: { conversationId } });
-			if (known && (known.ownerUserId !== ownerUserId || known.vaultId !== root.vaultId ||
+			if (known && (known.outboundReference || known.ownerUserId !== ownerUserId || known.vaultId !== root.vaultId ||
 				known.epoch !== root.epoch || known.agentId !== input.agentId || known.phoneChannelId !== channel.id ||
 				known.phoneChannelGeneration !== channel.generation || known.phonePolicyVersion !== policy.version ||
 				!['AWAITING_TERMS', 'QUEUED'].includes(known.state) ||
@@ -139,6 +139,7 @@ export async function acceptFoundationTelephonePolicy(input: {
 	if (typeof input.conversationId !== 'string' || !dorianConversationIdPattern.test(input.conversationId)) return null;
 	const recorded = await prisma.dorianFoundationCall.findUnique({ where: { conversationId: input.conversationId } });
 	if (!recorded?.phoneChannelId) return null;
+	if (recorded.outboundReference) return { status: 'UNAUTHORISED' as const };
 	const unavailable = { status: 'UNAUTHORISED' as const };
 	if (typeof input.token !== 'string' || recorded.agentId !== foundationDorianPhoneAgent() ||
 		!sameMac(input.token, dorianTelephoneSession(recorded))) return unavailable;

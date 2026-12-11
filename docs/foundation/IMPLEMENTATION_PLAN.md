@@ -333,3 +333,12 @@ On `fix/dorian-save-supported-placement`, the automatic first-save path treats t
 The feature branch adds optional short-term recall to the automatic post-call worker. After a complete authorised call, Relish can save up to three current items, prioritising the caller's stated next steps, decisions and active requests. The encrypted payload is bound to the call and source version and records participant turn references. Both initiating channels use the latest eligible call's handoff in `last_call_summary`. An older summary is not carried forward when the latest eligible call has none. The Living Understanding and its review rules are unchanged.
 
 The nullable column migration leaves existing calls intact. A rollback to previous code can leave the unused column in place. Hosted DEV acceptance is pending. Verify that a phone call's next step reaches the same caller in the browser, a later correction replaces that item for both channels, and a failed summary leaves the normal Living Understanding save and return-call flow available.
+
+
+### VAL-6 Dorian outbound telephone test
+
+The feature branch reuses the existing ElevenLabs SIP service and the Foundation call account lock, startup context and post-call worker. The Dev operator action can call only the signed-in owner's single SMS-verified mobile with current telephone consent. Set `ELEVENLABS_OUTBOUND_PHONE_NUMBER_ID` on Dev to the ElevenLabs phone-number ID for the Dev SIP line. Use the configured Dev Foundation telephone agent. The route is unavailable in Prod and makes no automatic redial attempts.
+
+The additive `outboundReference` migration preserves existing call rows. The reference reserves the account before dialling and protects the session token while the resulting provider conversation ID is linked to the same row. An ambiguous dispatch expires without a second provider request. Rollback can leave the unused column in place.
+
+Hosted Dev acceptance: accept the current terms on an incoming call and let it finish processing. In Dorian conversation reviews select **Call my verified mobile**. Answer on the confirmed Dev line, check eligible recall, say something new, and verify the outbound call appears on the same account and the next conversation can recall its updates. Repeat without answering and verify the call clears without saving a conversation. Caller-requested timing and scheduled execution belong to VAL-9.

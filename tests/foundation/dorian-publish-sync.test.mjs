@@ -72,10 +72,13 @@ test('publish sync saves new wording before acknowledgement and protects it agai
   });
   const published = revision => Response.json({ agentKey: 'DORIAN', environment: 'dev', revision, config: config(revision) });
   let respond = () => published(1);
+  let respondForBrowser;
   const requestConfig = t.mock.method(globalThis, 'fetch', async (url, options) => {
-    assert.equal(url.searchParams.get('agent_id'), agentId);
+    const requestedAgent = url.searchParams.get('agent_id');
     assert.equal(url.searchParams.get('env'), 'dev');
     assert.equal(options.headers.Authorization, `Bearer ${env.RELISH_CONTROL_PLANE_READ_TOKEN}`);
+    if (requestedAgent === 'agent_test_browser' && respondForBrowser) return respondForBrowser();
+    assert.equal(requestedAgent, agentId);
     return respond();
   });
 
@@ -149,4 +152,34 @@ test('publish sync saves new wording before acknowledgement and protects it agai
   assert.equal(failed.status, 503);
   assert.deepEqual(await failed.json(), { error: 'REVISION_NOT_SAVED' });
   assert.equal((await readPublishedDorianConfigSnapshot(agentId)).revision, 3);
+
+  // A blank phone publication replaces its saved copy, while the effective
+  // preview can still show wording inherited from a separately synced browser agent.
+  const browser = 'agent_test_browser';
+  const browserPublication = (revision, foundationScenarios) => Response.json({
+    agentKey: 'DORIAN', environment: 'dev', revision,
+    config: { ...config(revision), agentId: browser, foundationScenarios }
+  });
+  respondForBrowser = () => browserPublication(1, {
+    phoneFirst: { instruction: 'Shared phone guidance.' }
+  });
+  assert.equal((await sync(1, { agentId: browser })).status, 200);
+  respond = () => Response.json({
+    agentKey: 'DORIAN', environment: 'dev', revision: 4,
+    config: { ...config(4), foundationScenarios: {} }
+  });
+  assert.equal((await sync(4)).status, 200);
+  assert.deepEqual((await readPublishedDorianConfigSnapshot(agentId)).config.foundationScenarios, {});
+  const inherited = await (await preview()).json();
+  assert.equal(inherited.revision, 4);
+  assert.equal(inherited.scenarios[0].guidance, 'Shared phone guidance.');
+  assert.equal(inherited.scenarios[2].greetingSource, 'elevenlabs');
+
+  respondForBrowser = () => browserPublication(2, {});
+  assert.equal((await sync(2, { agentId: browser })).status, 200);
+  const defaults = await (await preview()).json();
+  assert.equal(defaults.revision, 4);
+  assert.equal(defaults.scenarios[0].guidanceSource, 'default');
+  assert.match(defaults.scenarios[0].guidance, /Follow the caller’s lead/);
+  assert.doesNotMatch(defaults.scenarios[0].instruction, /Shared phone guidance|Answer introduction requests plainly/);
 });

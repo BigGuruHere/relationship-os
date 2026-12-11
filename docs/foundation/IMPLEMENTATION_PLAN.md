@@ -326,3 +326,9 @@ On `fix/dorian-broker-topic-save`, the default automatic path takes the authoris
 ### Preserve supported material when topic placement is uncertain
 
 On `fix/dorian-save-supported-placement`, the automatic first-save path treats topic-placement wording as a private warning when fidelity and timing checks pass. Relish selects an existing faithful primary mapping and permits contextual use elsewhere. Changed meaning or timing remains a hold for the affected topics and any related topics. The worker validates the independent set again before saving. Local coverage includes competing homes, a vocabulary mismatch, changed meaning and timing, and an automatic partial save in the disposable database. Hosted verification is pending. No migration or configuration change.
+
+### Dorian last-call handoff
+
+The feature branch adds optional short-term recall to the automatic post-call worker. After a complete authorised call, Relish can save up to three current items, prioritising the caller's stated next steps, decisions and active requests. The encrypted payload is bound to the call and source version and records participant turn references. Both initiating channels use the latest eligible call's handoff in `last_call_summary`. An older summary is not carried forward when the latest eligible call has none. The Living Understanding and its review rules are unchanged.
+
+The nullable column migration leaves existing calls intact. A rollback to previous code can leave the unused column in place. Hosted DEV acceptance is pending. Verify that a phone call's next step reaches the same caller in the browser, a later correction replaces that item for both channels, and a failed summary leaves the normal Living Understanding save and return-call flow available.

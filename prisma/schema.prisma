@@ -4982,6 +4982,7 @@ model DorianFoundationCall {
   epoch          Int
   subjectId      String
   conversationId String   @unique
+  outboundReference String? @unique
   agentId        String
   consentVersion Int
   createdAt      DateTime @default(now()) @db.Timestamptz(3)

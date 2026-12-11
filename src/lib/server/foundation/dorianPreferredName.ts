@@ -3,7 +3,7 @@ import { callerHasAcceptedCurrentTerms, conversationalPolicyEnabled, currentDori
 import { normalizePreferredName } from '$lib/server/integrations/elevenlabs/preferredName';
 import { dorianTelephoneMobile } from './accountChannels';
 import { dorianConsentVersion, dorianProviderWindowMs, foundationDorianAgent, foundationDorianPhoneAgent } from './dorianCallConfig';
-import { dorianBrowserSession, dorianConversationIdPattern, dorianTelephoneSession } from './dorianCallSession';
+import { dorianBrowserSession, dorianConversationIdPattern, dorianOutboundPrefix, dorianTelephoneSession } from './dorianCallSession';
 import { open, sameMac, seal } from './exchangeCrypto';
 import { FoundationDenied, runFoundationBoundary } from './internal';
 import { withDorianCallAccount } from './policy';
@@ -44,7 +44,10 @@ export async function saveFoundationDorianPreferredName(input: {
 	sessionToken: unknown; conversationId: unknown; preferredName: unknown;
 }) {
 	if (typeof input.conversationId !== 'string' || !dorianConversationIdPattern.test(input.conversationId)) return null;
-	const recorded = await prisma.dorianFoundationCall.findUnique({ where: { conversationId: input.conversationId } });
+	const recorded = await prisma.dorianFoundationCall.findUnique({ where:
+		input.conversationId.startsWith(dorianOutboundPrefix) ? { outboundReference: input.conversationId } :
+			{ conversationId: input.conversationId }
+	});
 	if (!recorded) return null;
 	const denied = { status: 'UNAUTHORISED' as const };
 	const token = input.sessionToken;
@@ -58,7 +61,7 @@ export async function saveFoundationDorianPreferredName(input: {
 		if (!name) return { status: 'INVALID_NAME' as const };
 		return await withDorianCallAccount(recorded.ownerUserId, async (tx, scope) => {
 			const call = await tx.dorianFoundationCall.findUnique({ where: { id: recorded.id } });
-			if (!call || call.vaultId !== scope.vaultId || call.epoch !== scope.epoch ||
+			if (!call || call.conversationId.startsWith(dorianOutboundPrefix) || call.vaultId !== scope.vaultId || call.epoch !== scope.epoch ||
 				call.consentVersion !== dorianConsentVersion || !['QUEUED', 'AWAITING_TERMS'].includes(call.state) ||
 				call.sourceId || call.lease || Date.now() - call.createdAt.getTime() >= dorianProviderWindowMs) return denied;
 			const policy = telephone ? currentDorianTelephonePolicy() : currentRelishPolicy();

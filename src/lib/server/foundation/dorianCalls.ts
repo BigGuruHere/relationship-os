@@ -12,6 +12,7 @@ import {
 	dorianProviderWindowMs, dorianProcessingMessage, foundationDorianAgent
 } from './dorianCallConfig';
 import { aad, FoundationConflict } from './evidenceRecords';
+import { dorianOutboundPrefix } from './dorianCallSession';
 import { readDorianNames } from './dorianPreferredName';
 import { FoundationDenied } from './internal';
 import { runFoundationConversationAssessment } from './luAssessment';
@@ -155,6 +156,12 @@ export async function processDorianFoundationCall(fetchConversation = fetchEleve
 	});
 	if (!claim.count) return true;
 	const where = { id: call.id, state: 'QUEUED' as const, lease };
+	// A dial request may time out or the process may restart before ElevenLabs returns
+	// its ID. Expire that reservation without fetching a synthetic conversation.
+	if (call.conversationId.startsWith(dorianOutboundPrefix)) {
+		await prisma.dorianFoundationCall.updateMany({ where, data: { state: 'INCOMPLETE', lease: null } });
+		return true;
+	}
 	const after = (ms: number) => new Date(Date.now() + ms);
 	const grant = { kind: 'worker' as const, lease };
 	const stageReview: AssessmentStagePanel[] = [];

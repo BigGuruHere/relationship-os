@@ -36,6 +36,12 @@
 <section class="container">
 	<a href="/operator">← Operator tools</a>
 	<h1>Dorian conversation reviews</h1>
+	{#if data.canTestOutbound}
+		<form method="POST" action="?/testOutbound">
+			<button class="btn" type="submit">Call my verified mobile</button>
+		</form>
+		{#if form?.outboundMessage}<p role="status">{form.outboundMessage}</p>{/if}
+	{/if}
 	{#if data.importId}
 		<details open={Boolean(form?.draft)}>
 			<summary>Import transcript for Living Understanding</summary>
@@ -48,13 +54,13 @@
 				<strong>Agent:</strong>.
 			</p>
 			<form method="POST" action="?/preview" on:input={() => (draftEdited = true)}>
-				<input type="hidden" name="importId" value={form?.draft.importId ?? data.importId} />
+				<input type="hidden" name="importId" value={form?.draft?.importId ?? data.importId} />
 				<label
 					>Title <input
 						name="summary"
 						required
 						maxlength="20000"
-						value={form?.draft.summary ?? ''}
+						value={form?.draft?.summary ?? ''}
 					/></label
 				>
 				<label
@@ -63,7 +69,7 @@
 						type="datetime-local"
 						name="utcTime"
 						required
-						value={form?.draft.utcTime ?? data.defaultUtcTime}
+						value={form?.draft?.utcTime ?? data.defaultUtcTime}
 					/>
 				</label>
 				<label
@@ -73,13 +79,13 @@
 						minlength="10"
 						maxlength="60000"
 						rows="10"
-						value={form?.draft.transcript ?? ''}
+						value={form?.draft?.transcript ?? ''}
 					></textarea></label
 				>
 				{#if form?.importError}<p role="alert">{form.importError}</p>{/if}
 				<button class="btn" type="submit">Preview speaker labels</button>
 			</form>
-			{#if form?.speakers && !draftEdited}
+			{#if form?.speakers && form.draft && !draftEdited}
 				<form method="POST" action="?/importTranscript">
 					<h2>Assign speakers</h2>
 					<p>Confirm which labels are yours. Only User turns can support updates about you.</p>

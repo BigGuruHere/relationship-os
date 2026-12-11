@@ -342,3 +342,8 @@ The feature branch reuses the existing ElevenLabs SIP service and the Foundation
 The additive `outboundReference` migration preserves existing call rows. The reference reserves the account before dialling and protects the session token while the resulting provider conversation ID is linked to the same row. An ambiguous dispatch expires without a second provider request. Rollback can leave the unused column in place.
 
 Hosted Dev acceptance: accept the current terms on an incoming call and let it finish processing. In Dorian conversation reviews select **Call my verified mobile**. Answer on the confirmed Dev line, check eligible recall, say something new, and verify the outbound call appears on the same account and the next conversation can recall its updates. Repeat without answering and verify the call clears without saving a conversation. Caller-requested timing and scheduled execution belong to VAL-9.
+
+
+### Foundation editable call wording
+
+The feature branch removes server-authored defaults and fixed rules from normal phone, in-app and consent-required conversational wording. Verify a published revision appears verbatim in both the preview and live context. With no applicable Console copy, verify that callers hear the ElevenLabs First Message and can accept terms before private recall becomes available. The [editable standing instructions](DORIAN_CONSOLE_SCENARIOS.md#editable-standing-instructions) describe the prompt setup before rollout. No migration. Hosted verification is pending.

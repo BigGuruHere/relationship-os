@@ -78,7 +78,7 @@
       if (current !== attempt) return;
       stage = 'webrtc';
       const initiation = result.data.initiation as {
-        firstMessage: string;
+        firstMessage: string | null;
         dynamicVariables: Record<string, string>;
       } | undefined;
       const conversation = await Conversation.startSession({
@@ -86,7 +86,7 @@
         // The SDK serializes firstMessage as conversation_config_override.agent.first_message.
         ...(initiation ? {
           dynamicVariables: initiation.dynamicVariables,
-          overrides: { agent: { firstMessage: initiation.firstMessage } }
+          ...(typeof initiation.firstMessage === 'string' ? { overrides: { agent: { firstMessage: initiation.firstMessage } } } : {})
         } : {}),
         ...(preloadVoice ? {
           onConnect: () => {

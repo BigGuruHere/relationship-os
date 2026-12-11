@@ -377,8 +377,9 @@ export async function previewFoundationDorianWording(agentId: string) {
   if (!target) return null;
   const published = await readFoundationDorianScenarios(agentId);
   const telephone = target.channel === 'phone';
+  const channelLabel = telephone ? 'Phone' : 'In-app';
   const scenarios = [false, true].map(returning => ({
-    label: returning ? 'Returning call' : 'First call',
+    label: channelLabel + (returning ? ' · Returning call' : ' · First call'),
     ...foundationCallWording({
       name: 'Alex', channel: telephone ? 'TELEPHONE' : 'WEB', returning,
       copy: foundationScenarioCopy(published?.scenarios, telephone, returning)
@@ -392,7 +393,7 @@ export async function previewFoundationDorianWording(agentId: string) {
     scenarios: [
       ...scenarios,
       ...(telephone ? [{
-        label: 'Phone consent required',
+        label: 'Phone · Consent required',
         greeting: renderDorianGreeting(consentCopy.greeting, '') ?? null,
         greetingSource: consentCopy.greeting ? 'console' : 'elevenlabs',
         context: consentCopy.variables.call_context ?? null,

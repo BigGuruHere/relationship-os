@@ -27,6 +27,8 @@ If the Console cannot verify one target or sync fails, the revision is still pub
 
 ## See the wording Relish sends
 
+The preview is read-only. Publishing saves the wording to Relish, and Relish sends the effective wording to ElevenLabs when a call starts. The preview labels each scenario as **In-app** or **Phone** based on the selected agent.
+
 After publishing, open **Sent to ElevenLabs** in Agent Management and load the preview. It reads the effective snapshot from the selected agent’s Relish environment and uses the same assembly as a real call. It shows the first, returning and, for phone agents, consent-required wording with a sample name. Empty consent copy delegates the greeting and prompt wording to ElevenLabs. No participant data is read.
 
 Edit how Dorian should respond to introduction requests in the Console scenario instructions. Relish’s fixed rules preserve terms, privacy, honest capability and AI identification. The fixed rules are labelled in the preview. Deploy the Relish endpoint update before the companion Console update. No new variables or migration are required.

@@ -110,6 +110,8 @@ test('publish sync saves new wording before acknowledgement and protects it agai
   assert.equal((await preview('agent_unassigned')).status, 404);
   const shown = await (await preview()).json();
   assert.equal(shown.revision, 2);
+  assert.deepEqual(shown.scenarios.map(row => row.label),
+    ['Phone · First call', 'Phone · Returning call', 'Phone · Consent required']);
   const [first,, consent] = shown.scenarios;
   assert.equal(first.greeting, 'Hi Alex.');
   assert.equal(first.guidanceSource, 'console');
@@ -125,7 +127,7 @@ test('publish sync saves new wording before acknowledgement and protects it agai
   assert.equal(consent.greeting, 'Greeting 2');
   assert.equal(consent.instruction, consent.fixedRules + ' ' + consent.guidance);
   assert.deepEqual((await (await preview('agent_test_browser')).json()).scenarios.map(row => row.label),
-    ['First call', 'Returning call']);
+    ['In-app · First call', 'In-app · Returning call']);
 
   const { promise: started, resolve: markStarted } = Promise.withResolvers();
   const { promise: delayed, resolve: release } = Promise.withResolvers();

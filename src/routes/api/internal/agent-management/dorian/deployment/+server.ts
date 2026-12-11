@@ -6,7 +6,7 @@ import type { RequestHandler } from './$types';
 import { readDorianDeploymentRegistration, registerDorianDeployment, replaceDorianDeployment, retireDorianDeployment,
   DorianRegistrationConflict } from '$lib/server/integrations/elevenlabs/dorianDeploymentRegistry';
 
-import { foundationDorianWordingAgentIds, syncPublishedFoundationDorianRevision } from '$lib/server/integrations/elevenlabs/dorianControlPlane';
+import { foundationDorianWordingAgentIds, previewFoundationDorianWording, syncPublishedFoundationDorianRevision } from '$lib/server/integrations/elevenlabs/dorianControlPlane';
 
 const NO_STORE={'cache-control':'no-store'};
 function authorized(header:string|null) {
@@ -21,10 +21,16 @@ function gate(header:string|null) {
   if (!authorized(header)) return json({error:'UNAUTHORISED'},{status:401,headers:NO_STORE});
   return null;
 }
-export const GET:RequestHandler=async({request})=>{
+export const GET:RequestHandler=async({request,url})=>{
   const rejected=gate(request.headers.get('authorization'));
   if(rejected)return rejected;
   try {
+    const previewAgentId = url.searchParams.get('preview_agent_id');
+    if (previewAgentId !== null) {
+      const preview = await previewFoundationDorianWording(previewAgentId);
+      return preview ? json(preview, { headers: NO_STORE })
+        : json({ error: 'AGENT_NOT_CONFIGURED' }, { status: 404, headers: NO_STORE });
+    }
     const registration = await readDorianDeploymentRegistration();
     return json({ ...registration, wordingAgentIds: foundationDorianWordingAgentIds() }, { headers: NO_STORE });
   }

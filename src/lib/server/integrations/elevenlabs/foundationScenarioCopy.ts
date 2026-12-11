@@ -53,11 +53,13 @@ export function renderDorianGreeting(greeting: string | undefined, name: string)
   return greeting?.replace(/\{\{\s*(?:name|user_name)\s*\}\}/g, () => name || 'there');
 }
 
+export const phoneConsentRules = 'Ask for explicit agreement to the current terms and privacy policy before substantive conversation. Use the SMS status to describe delivery accurately. Wait for the acceptance tool to return ACCEPTED before continuing.';
+
 export function phoneConsentCopy(copy?: FoundationScenarioCopy) {
   // Editable wording cannot remove the server's consent rules or imply
   // delivery. No call history or private understanding is included here.
   const instruction = copy?.instruction
-    ? 'Ask for explicit agreement to the current terms and privacy policy before substantive conversation. Use the SMS status to describe delivery accurately. Wait for the acceptance tool to return ACCEPTED before continuing. ' + copy.instruction
+    ? phoneConsentRules + ' ' + copy.instruction
     : undefined;
   return {
     ...(copy?.greeting ? { greeting: copy.greeting } : {}),

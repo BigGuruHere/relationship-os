@@ -101,6 +101,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 	let brokerTopicTimeout;
 	let brokerEvidenceTimeout;
 	const brokerRequests = [];
+	let summaryRequests = 0;
 	let brokerRepairTimedOut = false;
 	let rejectEdit = false;
 	let rejectAssessment = false;
@@ -114,6 +115,18 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		const prompt = body.messages[1].content.split(
 			'\n\nReturn strict JSON matching this schema:'
 		)[0];
+		if (body.messages[0].content.startsWith('Create a private next-call handoff')) {
+			summaryRequests++;
+			if (phase === 'dorian-quiet') throw new DOMException('Synthetic handoff timeout', 'TimeoutError');
+			const turns = JSON.parse(prompt);
+			const ownerTurn = turns.find(turn => turn.role === 'OWNER' && /marketing collaborator|documentary editor/.test(turn.text));
+			const items = ownerTurn ? [{
+				text: ownerTurn.text.includes('documentary editor') ? 'The caller is now looking for a documentary editor.' :
+					'The caller is looking for a marketing collaborator.',
+				turnId: ownerTurn.id
+			}, { text: 'Unsupported item from the agent.', turnId: turns.find(turn => turn.role === 'AGENT').id }] : [];
+			return Response.json({ choices: [{ message: { content: JSON.stringify({ items }) } }] });
+		}
 		if (process.env.RELISH_FOUNDATION_DORIAN_AUTO_LU === 'YES') {
       if (process.env.RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW !== 'YES')
         assert.doesNotMatch(body.messages[0].content, /^(Extract the supported new|Repair only the indicated evidence problems)/);
@@ -1123,7 +1136,10 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.match(returningPhone.payload.dynamic_variables.call_instruction, /^Keep the return call relaxed\./);
 		assert.match(returningPhone.payload.dynamic_variables.living_understanding, /looking for a marketing collaborator/);
 		assert.doesNotMatch(JSON.stringify(returningPhone.payload.dynamic_variables), /equity/i);
-		assert.equal(returningPhone.payload.dynamic_variables.last_call_summary, '');
+		assert.equal(returningPhone.payload.dynamic_variables.last_call_summary, '- The caller is looking for a marketing collaborator.');
+		assert.equal(summaryRequests, 1);
+		assert.ok(firstAnalysed.lastCallSummaryEnc);
+		assert.doesNotMatch(firstAnalysed.lastCallSummaryEnc, /marketing collaborator/);
 
 		process.env.RELISH_EXCHANGE_TEST_PHONES = mobile;
 		const signupUrl = new URL('https://dev.relish.live/auth/register/phone');
@@ -1165,7 +1181,7 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		assert.equal(appContinuation.response.initiation.dynamicVariables.user_name, 'Charlie');
 		assert.match(appContinuation.response.initiation.dynamicVariables.living_understanding, /looking for a marketing collaborator/);
 		assert.doesNotMatch(JSON.stringify(appContinuation.response.initiation.dynamicVariables), /equity/i);
-		assert.equal(appContinuation.response.initiation.dynamicVariables.last_call_summary, '');
+		assert.equal(appContinuation.response.initiation.dynamicVariables.last_call_summary, '- The caller is looking for a marketing collaborator.');
 		phase = 'dorian-correction';
 		delete process.env.RELISH_FOUNDATION_DORIAN_EVIDENCE_REVIEW;
 		// The provider event reaches the shared queue without a browser callback.
@@ -1230,8 +1246,8 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 		];
 		for (const launchContext of [phoneContext, context]) {
 			assert.deepEqual(JSON.parse(launchContext.living_understanding), expectedMemory);
-			assert.deepEqual(JSON.parse(launchContext.memory_and_identity_context), expectedMemory);
-			assert.equal(launchContext.last_call_summary, '');
+			assert.ok(!Object.hasOwn(launchContext, 'memory_and_identity_context'));
+			assert.equal(launchContext.last_call_summary, '- The caller is now looking for a documentary editor.');
 		}
 		// Current recall has moved on, while v1 and its exact source evidence remain inspectable.
 		telephoneReview.url.searchParams.set('revision', '1');
@@ -1260,9 +1276,14 @@ export async function runLuAssessmentCases({ db, load, vite, otherPersonId, gran
 			conversation_id: appRecall.conversationId, agent_id: 'synthetic-agent', status: 'done',
 			transcript: [{ role: 'agent', message: 'Hello.' }, { role: 'user', message: 'Hello.' }]
 		})), true);
-		const quietRow = (await db.query('SELECT id, state FROM "DorianFoundationCall" WHERE "conversationId"=$1',
+		const quietRow = (await db.query('SELECT id, state, "lastCallSummaryEnc" FROM "DorianFoundationCall" WHERE "conversationId"=$1',
 			[appRecall.conversationId])).rows[0];
 		assert.equal(quietRow.state, 'NO_CHANGE');
+		assert.equal(quietRow.lastCallSummaryEnc, null);
+		const afterSummaryTimeout = await startTelephone('conv_after_summary_timeout');
+		assert.equal(afterSummaryTimeout.payload.dynamic_variables.last_call_summary, '');
+		await db.query('UPDATE "DorianFoundationCall" SET state=$1 WHERE "conversationId"=$2',
+			['INCOMPLETE', 'conv_after_summary_timeout']);
 		const listedAppCall = (await listReviews.load(reviewListEvent)).calls.find(call => call.id === quietRow.id);
 		assert.equal(listedAppCall.channel, 'In-app');
 		assert.equal(listedAppCall.ownerUserId, phoneOwner);

@@ -10,8 +10,16 @@ export const POST: RequestHandler = async ({ locals, url, request, fetch }) => {
 	if (locals.env !== 'dev' || !foundationDorianOriginAllowed(locals.env, url) || !dorianCallbacksAvailable())
 		return json({ status: 'UNAVAILABLE' }, { status: 404 });
 	const secret = process.env.ELEVENLABS_TOOL_SECRET?.trim();
-	if (!secret || !verifyInitiationAuthorization(request.headers.get('authorization'), secret))
+	const authorization = request.headers.get('authorization')?.trim() ?? '';
+	if (!secret || !verifyInitiationAuthorization(authorization, secret)) {
+		// Keep diagnostics in Dev logs. Never include header values, credentials or call data.
+		const reason = !secret ? 'TOOL_SECRET_MISSING'
+			: !authorization ? 'AUTH_HEADER_MISSING'
+			: !/^Bearer [^\s,]+$/.test(authorization) ? 'BAD_BEARER_FORMAT'
+			: 'TOOL_SECRET_MISMATCH';
+		console.warn('[Dorian callback] Tool authorization rejected', { reason });
 		return json({ status: 'UNAUTHORISED' }, { status: 401 });
+	}
 	const parsed = callbackRequest.safeParse(await request.json().catch(() => null));
 	if (!parsed.success) return json({ status: 'INVALID_REQUEST' }, { status: 400 });
 	try {

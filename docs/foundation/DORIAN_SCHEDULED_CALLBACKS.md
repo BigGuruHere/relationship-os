@@ -30,6 +30,8 @@ Suggested prompt wording:
 
 ## Hosted Dev acceptance
 
+For a tool response of `401 UNAUTHORISED`, search the Relish Dev deployment logs for `[Dorian callback] Tool authorization rejected`. The reason records a missing server secret, missing Authorization header, invalid bearer format or token mismatch. The log contains no credentials or call data.
+
 1. From the verified mobile, call Dev Dorian and say “Call me back in five minutes.” Confirm when asked and listen for the booking acknowledgement.
 2. End the call and record the confirmed time and first ring time. Answer and check that Dorian can pick up what you discussed. Check that the conversation appears as **Outbound telephone** for the same account. Repeat with Railway Serverless enabled if both hosting modes need live verification.
 3. Use a specific clock time and time zone in a second test. QStash’s delivery log shows when it reached Relish. The booking record has `scheduledAt` and `dispatchStartedAt` for comparison with the first ring.

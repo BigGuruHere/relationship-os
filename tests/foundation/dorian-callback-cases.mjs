@@ -85,9 +85,24 @@ export async function checkDorianCallbacks({ db, vite, startTelephone, finishCal
 		warn.mock.restore();
 	}
 	assert.equal((await toolRequest(source, { relish_network_session: '0'.repeat(64) })).status, 403);
-	assert.equal((await toolRequest(source, { confirmed: false })).status, 400);
 	assert.equal((await toolRequest(source, { agent_id: 'synthetic-other-agent' })).status, 403);
-	assert.equal((await toolRequest(source, { agent_id: 42 })).status, 400);
+	const bodyWarn = mock.method(console, 'warn', () => {});
+	try {
+		for (const [overrides, issues] of [
+			[{ confirmed: 'true' }, [{ field: 'confirmed', code: 'invalid_value' }]],
+			[{ agent_id: 42 }, [{ field: 'agent_id', code: 'invalid_type' }]],
+			[{ delay_seconds: '300' }, [{ field: 'delay_seconds', code: 'invalid_type' }]],
+			[{ delay_seconds: undefined, scheduled_at: '2026-12-12T15:10:00+11:00' }, [{ field: 'time_zone', code: 'invalid_type' }]],
+			[{ unknown_private_key: 'synthetic-private-value' }, [{ field: 'body', code: 'unrecognized_keys' }]]
+		]) {
+			const response = await toolRequest(source, overrides);
+			assert.equal(response.status, 400);
+			assert.deepEqual(await response.json(), { status: 'INVALID_REQUEST' });
+			assert.deepEqual(bodyWarn.mock.calls.at(-1).arguments, ['[Dorian callback] Tool body rejected', { issues }]);
+		}
+	} finally {
+		bodyWarn.mock.restore();
+	}
 	assert.equal(publications.length, 0);
 
 	// Forwarded tool payloads include the starting agent ID alongside the call credentials.

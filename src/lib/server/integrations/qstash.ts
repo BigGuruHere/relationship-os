@@ -19,6 +19,9 @@ type SchedulerConfig = NonNullable<ReturnType<typeof callbackSchedulerConfig>>;
 export async function publishCallback(
 	config: SchedulerConfig, delivery: CallbackDelivery, sendAt: Date, fetcher: typeof fetch
 ) {
+	// Log only fixed reason codes and HTTP status. The request and provider
+	// response body can contain credentials or private operational data.
+	const timeout = AbortSignal.timeout(5000);
 	const response = await fetcher('https://qstash.upstash.io/v2/publish/' + config.destination, {
 		method: 'POST',
 		headers: {
@@ -31,11 +34,26 @@ export async function publishCallback(
 			'Upstash-Retry-Delay': '20000'
 		},
 		body: JSON.stringify(delivery),
-		signal: AbortSignal.timeout(5000)
+		signal: timeout
+	}).catch(() => null);
+	if (!response) {
+		console.warn('[Dorian callback] QStash publish failed', {
+			action: delivery.action, reason: timeout.aborted ? 'PUBLISH_TIMEOUT' : 'PUBLISH_NETWORK_ERROR'
+		});
+		return false;
+	}
+	if (!response.ok) {
+		console.warn('[Dorian callback] QStash publish failed', {
+			action: delivery.action, reason: 'PUBLISH_HTTP_ERROR', httpStatus: response.status
+		});
+		return false;
+	}
+	const result = await response.json().catch(() => null);
+	if (typeof result?.messageId === 'string' && result.messageId.length > 0) return true;
+	console.warn('[Dorian callback] QStash publish failed', {
+		action: delivery.action, reason: 'PUBLISH_ACK_MISSING', httpStatus: response.status
 	});
-	if (!response.ok) return false;
-	const result = await response.json();
-	return typeof result?.messageId === 'string' && result.messageId.length > 0;
+	return false;
 }
 
 export async function verifyCallbackDelivery(config: SchedulerConfig, signature: string, body: string) {

@@ -4,17 +4,20 @@ import { dialElevenLabsSip } from '$lib/server/integrations/elevenlabs/outboundC
 import { foundationDorianAvailable, foundationDorianPhoneAgent } from './dorianCallConfig';
 import { prepareDorianCall } from './dorianCalls';
 import { dorianConversationIdPattern, dorianOutboundPrefix, dorianTelephoneSession } from './dorianCallSession';
-import { DorianOutboundError, reserveDorianOutboundCall, resolveDorianOutboundDestination } from './dorianTelephone';
+import { DorianOutboundError, reserveDorianOutboundCall, resolveDorianOutboundDestination, type ScheduledDorianDestination } from './dorianTelephone';
 
 export { DorianOutboundError };
 
-function outboundConfig(locals: App.Locals, url: URL) {
+export function dorianOutboundProviderConfig() {
 	const agentId = foundationDorianPhoneAgent();
 	const phoneNumberId = process.env.ELEVENLABS_OUTBOUND_PHONE_NUMBER_ID?.trim();
-	if (locals.env !== 'dev' || locals.user?.role !== 'owner' ||
-		!foundationDorianAvailable(locals, url) || !agentId || !phoneNumberId ||
-		!process.env.ELEVENLABS_API_KEY?.trim()) return null;
-	return { agentId, phoneNumberId };
+	return agentId && phoneNumberId && process.env.ELEVENLABS_API_KEY?.trim()
+		? { agentId, phoneNumberId } : null;
+}
+
+function outboundConfig(locals: App.Locals, url: URL) {
+	if (locals.env !== 'dev' || locals.user?.role !== 'owner' || !foundationDorianAvailable(locals, url)) return null;
+	return dorianOutboundProviderConfig();
 }
 
 export const canTestDorianOutbound = (locals: App.Locals, url: URL) => Boolean(outboundConfig(locals, url));
@@ -22,14 +25,23 @@ export const canTestDorianOutbound = (locals: App.Locals, url: URL) => Boolean(o
 export async function startDorianOutbound(locals: App.Locals, url: URL, fetcher: typeof fetch = fetch) {
 	const config = outboundConfig(locals, url);
 	if (!config || !locals.user) throw new DorianOutboundError(404, 'Outbound calling is unavailable.');
+	return dialFoundationOutbound(config, locals.user.id, fetcher);
+}
+
+export async function dialFoundationOutbound(
+	config: NonNullable<ReturnType<typeof dorianOutboundProviderConfig>>, ownerUserId: string, fetcher: typeof fetch,
+	callback?: { destination: ScheduledDorianDestination; deadline: number }
+) {
 	const reference = dorianOutboundPrefix + randomUUID();
-	const call = await reserveDorianOutboundCall(locals.user.id, config.agentId, reference);
+	const call = await reserveDorianOutboundCall(ownerUserId, config.agentId, reference, callback?.destination);
 	const reservation = { id: call.id, conversationId: reference, state: 'QUEUED' as const, lease: null };
 	let submitted = false;
 	try {
 		const context = await prepareDorianCall(call.id);
 		const phone = await resolveDorianOutboundDestination(call);
 		if (!phone) throw new DorianOutboundError(409, 'Your verified mobile or telephone consent is no longer available.');
+		if (callback && Date.now() >= callback.deadline)
+			throw new DorianOutboundError(409, 'The booked callback window has passed.', 'EXPIRED');
 		submitted = true;
 		const response = await dialElevenLabsSip({
 			agent_id: config.agentId, agent_phone_number_id: config.phoneNumberId, to_number: phone,
@@ -40,7 +52,8 @@ export async function startDorianOutbound(locals: App.Locals, url: URL, fetcher:
 					conversation_id: reference,
 					relish_network_session: dorianTelephoneSession(call),
 					call_instruction: context.dynamicVariables.call_instruction +
-						' This is a requested outbound test call. Confirm the person was expecting the call before using their private context. If a different person or voicemail answers, end the call without sharing private information.'
+						(callback ? ' This is the callback the caller booked.' : ' This is a requested outbound test call.') +
+						' Confirm the person was expecting the call before using their private context. If a different person or voicemail answers, end the call without sharing private information.'
 				},
 				conversation_config_override: { agent: { first_message: 'Hi, it’s Dorian from Relish. Were you expecting a call from me?' } }
 			}
@@ -67,6 +80,6 @@ export async function startDorianOutbound(locals: App.Locals, url: URL, fetcher:
 		}
 		// A timeout may mean the call is already ringing. Leave the short reservation
 		// in place and never submit an automatic duplicate dial request.
-		throw new DorianOutboundError(502, 'The provider did not confirm the request. Wait to see whether your phone rings.');
+		throw new DorianOutboundError(502, 'The provider did not confirm the request. Wait to see whether your phone rings.', 'UNCONFIRMED');
 	}
 }

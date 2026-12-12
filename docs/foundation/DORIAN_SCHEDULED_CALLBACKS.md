@@ -30,7 +30,7 @@ Suggested prompt wording:
 
 ## Hosted Dev acceptance
 
-For a tool response of `401 UNAUTHORISED`, search the Relish Dev deployment logs for `[Dorian callback] Tool authorization rejected`. The reason records a missing server secret, missing Authorization header, invalid bearer format or token mismatch. The log contains no credentials or call data.
+For a tool response of `401 UNAUTHORISED`, search the Relish Dev deployment logs for `[Dorian callback] Tool authorization rejected`. The reason records a missing server secret, missing Authorization header, invalid bearer format or token mismatch. The log contains no credentials or call data. For `400 INVALID_REQUEST`, search for `[Dorian callback] Tool body rejected`. It logs recognised field names and validation codes only. For the relative-time test, set `confirmed` to a JSON boolean and `delay_seconds` to a JSON integer. Omit the absolute-time fields entirely.
 
 1. From the verified mobile, call Dev Dorian and say “Call me back in five minutes.” Confirm when asked and listen for the booking acknowledgement.
 2. End the call and record the confirmed time and first ring time. Answer and check that Dorian can pick up what you discussed. Check that the conversation appears as **Outbound telephone** for the same account. Repeat with Railway Serverless enabled if both hosting modes need live verification.

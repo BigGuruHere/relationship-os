@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
 import { foundationDorianOriginAllowed } from '$lib/server/foundation/dorianCallConfig';
-import { callbackRequest } from '$lib/server/foundation/dorianCallbackTime';
+import { callbackRequest, callbackRequestDiagnostics } from '$lib/server/foundation/dorianCallbackTime';
 import { bookDorianCallback, dorianCallbacksAvailable } from '$lib/server/foundation/dorianCallbacks';
 import { FoundationDenied } from '$lib/server/foundation/internal';
 import { verifyInitiationAuthorization } from '$lib/server/integrations/elevenlabs/initiation';
@@ -20,8 +20,12 @@ export const POST: RequestHandler = async ({ locals, url, request, fetch }) => {
 		console.warn('[Dorian callback] Tool authorization rejected', { reason });
 		return json({ status: 'UNAUTHORISED' }, { status: 401 });
 	}
-	const parsed = callbackRequest.safeParse(await request.json().catch(() => null));
-	if (!parsed.success) return json({ status: 'INVALID_REQUEST' }, { status: 400 });
+	const body: unknown = await request.json().catch(() => null);
+	const parsed = callbackRequest.safeParse(body);
+	if (!parsed.success) {
+		console.warn('[Dorian callback] Tool body rejected', { issues: callbackRequestDiagnostics(body) });
+		return json({ status: 'INVALID_REQUEST' }, { status: 400 });
+	}
 	try {
 		return json(await bookDorianCallback(parsed.data, fetch));
 	} catch (cause) {

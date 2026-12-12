@@ -53,6 +53,7 @@ export async function bookDorianCallback(input: z.infer<typeof callbackRequest>,
 	} catch {
 		// If acknowledgement was lost, the same booking ID can be published again.
 		// A signed delivery still honours the caller's explicit request.
+		console.warn('[Dorian callback] Booking acknowledgement could not be saved');
 		return { status: 'BOOKING_UNCONFIRMED' };
 	}
 }

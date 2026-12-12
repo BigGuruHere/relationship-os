@@ -1,6 +1,7 @@
 // Signed provider requests and database-backed booking replay, with neither provider contacted.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { mock } from 'node:test';
 import { SignJWT } from 'jose';
 
 export async function checkDorianCallbacks({ db, vite, startTelephone, finishCall, makeCallDue, processCall, mobile, expectedMemory }) {
@@ -36,10 +37,10 @@ export async function checkDorianCallbacks({ db, vite, startTelephone, finishCal
 		calls.push(JSON.parse(init.body));
 		return Response.json({ success: true, conversation_id: providerConversationId });
 	};
-	const toolRequest = (variables, overrides = {}, fetcher = fakePublish, env = 'dev', auth = process.env.ELEVENLABS_TOOL_SECRET) =>
+	const toolRequest = (variables, overrides = {}, fetcher = fakePublish, env = 'dev', authorization = 'Bearer ' + process.env.ELEVENLABS_TOOL_SECRET) =>
 		tool.POST({ locals: { env }, url: toolUrl, fetch: fetcher, request: new Request(toolUrl, {
 			method: 'POST',
-			headers: { authorization: 'Bearer ' + auth, 'content-type': 'application/json' },
+			headers: { 'content-type': 'application/json', ...(authorization === null ? {} : { authorization }) },
 			body: JSON.stringify({
 				conversation_id: variables.conversation_id, relish_network_session: variables.relish_network_session,
 				confirmed: true, delay_seconds: 300, ...overrides
@@ -61,12 +62,63 @@ export async function checkDorianCallbacks({ db, vite, startTelephone, finishCal
 	const source = (await startTelephone(bookingSource)).payload.dynamic_variables;
 	assert.equal(source.relish_terms_status, 'ACCEPTED');
 	assert.equal((await toolRequest(source, {}, fakePublish, 'prod')).status, 404);
-	assert.equal((await toolRequest(source, {}, fakePublish, 'dev', 'invalid-secret')).status, 401);
+	const warn = mock.method(console, 'warn', () => {});
+	const toolSecret = process.env.ELEVENLABS_TOOL_SECRET;
+	try {
+		for (const [authorization, reason] of [
+			[null, 'AUTH_HEADER_MISSING'],
+			['invalid-secret', 'BAD_BEARER_FORMAT'],
+			['Bearer invalid-secret', 'TOOL_SECRET_MISMATCH']
+		]) {
+			const response = await toolRequest(source, {}, fakePublish, 'dev', authorization);
+			assert.equal(response.status, 401);
+			assert.deepEqual(await response.json(), { status: 'UNAUTHORISED' });
+			assert.deepEqual(warn.mock.calls.at(-1).arguments, ['[Dorian callback] Tool authorization rejected', { reason }]);
+		}
+		delete process.env.ELEVENLABS_TOOL_SECRET;
+		assert.equal((await toolRequest(source)).status, 401);
+		assert.deepEqual(warn.mock.calls.at(-1).arguments, [
+			'[Dorian callback] Tool authorization rejected', { reason: 'TOOL_SECRET_MISSING' }
+		]);
+	} finally {
+		process.env.ELEVENLABS_TOOL_SECRET = toolSecret;
+		warn.mock.restore();
+	}
 	assert.equal((await toolRequest(source, { relish_network_session: '0'.repeat(64) })).status, 403);
-	assert.equal((await toolRequest(source, { confirmed: false })).status, 400);
 	assert.equal((await toolRequest(source, { agent_id: 'synthetic-other-agent' })).status, 403);
-	assert.equal((await toolRequest(source, { agent_id: 42 })).status, 400);
+	const bodyWarn = mock.method(console, 'warn', () => {});
+	try {
+		for (const [overrides, issues] of [
+			[{ confirmed: 'true' }, [{ field: 'confirmed', code: 'invalid_value' }]],
+			[{ agent_id: 42 }, [{ field: 'agent_id', code: 'invalid_type' }]],
+			[{ delay_seconds: '300' }, [{ field: 'delay_seconds', code: 'invalid_type' }]],
+			[{ delay_seconds: undefined, scheduled_at: '2026-12-12T15:10:00+11:00' }, [{ field: 'time_zone', code: 'invalid_type' }]],
+			[{ unknown_private_key: 'synthetic-private-value' }, [{ field: 'body', code: 'unrecognized_keys' }]]
+		]) {
+			const response = await toolRequest(source, overrides);
+			assert.equal(response.status, 400);
+			assert.deepEqual(await response.json(), { status: 'INVALID_REQUEST' });
+			assert.deepEqual(bodyWarn.mock.calls.at(-1).arguments, ['[Dorian callback] Tool body rejected', { issues }]);
+		}
+	} finally {
+		bodyWarn.mock.restore();
+	}
 	assert.equal(publications.length, 0);
+
+	const publishWarn = mock.method(console, 'warn', () => {});
+	try {
+		const response = await toolRequest(source, { agent_id: 'synthetic-phone-agent' }, async (_url, init) =>
+			JSON.parse(init.body).action === 'dial'
+				? Response.json({ error: 'synthetic-private-provider-error' }, { status: 401 })
+				: Response.json({ messageId: 'fixture-warm' })
+		);
+		assert.deepEqual(await response.json(), { status: 'BOOKING_UNCONFIRMED' });
+		assert.deepEqual(publishWarn.mock.calls.map(call => call.arguments), [
+			['[Dorian callback] QStash publish failed', { action: 'dial', reason: 'PUBLISH_HTTP_ERROR', httpStatus: 401 }]
+		]);
+	} finally {
+		publishWarn.mock.restore();
+	}
 
 	// Forwarded tool payloads include the starting agent ID alongside the call credentials.
 	const result = await (await toolRequest(source, { agent_id: 'synthetic-phone-agent' })).json();

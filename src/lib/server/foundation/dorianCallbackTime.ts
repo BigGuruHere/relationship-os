@@ -7,12 +7,29 @@ const base = {
 	relish_network_session: z.string().regex(/^[a-f0-9]{64}$/),
 	confirmed: z.literal(true)
 };
-export const callbackRequest = z.union([
-	z.strictObject({ ...base, delay_seconds: z.number().int().positive() }),
-	z.strictObject({
-		...base, scheduled_at: z.iso.datetime({ offset: true }), time_zone: z.string().trim().min(1).max(100)
-	})
-]);
+const relativeRequest = z.strictObject({ ...base, delay_seconds: z.number().int().positive() });
+const absoluteRequest = z.strictObject({
+	...base, scheduled_at: z.iso.datetime({ offset: true }), time_zone: z.string().trim().min(1).max(100)
+});
+export const callbackRequest = z.union([relativeRequest, absoluteRequest]);
+
+export function callbackRequestDiagnostics(input: unknown) {
+	if (typeof input !== 'object' || input === null || Array.isArray(input))
+		return [{ field: 'body', code: 'invalid_type' }];
+
+	// Inspect the intended time format so the unused format's required fields don't
+	// appear in the log. Zod messages and arbitrary client keys can contain raw data.
+	const absolute = !('delay_seconds' in input) && ('scheduled_at' in input || 'time_zone' in input);
+	const schema = absolute ? absoluteRequest : relativeRequest;
+	const checked = schema.safeParse(input);
+	return (checked.error?.issues ?? []).map(issue => {
+		const field = issue.path[0];
+		return {
+			field: typeof field === 'string' && Object.hasOwn(schema.shape, field) ? field : 'body',
+			code: issue.code
+		};
+	});
+}
 
 export function callbackTime(input: z.infer<typeof callbackRequest>, now = Date.now()) {
 	if ('delay_seconds' in input) {

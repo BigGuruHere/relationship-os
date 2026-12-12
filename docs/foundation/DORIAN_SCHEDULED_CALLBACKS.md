@@ -10,11 +10,12 @@ The feature uses a QStash deliver-at timestamp for each booking, plus a best-eff
 
 ## ElevenLabs Dev agent tool
 
-Create a webhook named `schedule_dorian_callback` with **POST** to `https://dev.relish.live/api/webhooks/elevenlabs/tools/schedule-dorian-callback`. Use the existing Dev `ELEVENLABS_TOOL_SECRET` as a bearer header. Keep execution **Immediate** so the agent waits for the result before confirming a booking.
+Create a webhook named `schedule_dorian_callback` with **POST** to `https://relish-proxy-server-production.up.railway.app/api/webhooks/elevenlabs/tools/schedule-dorian-callback`. For Dev, use `ELEVENLABS_TOOL_SECRET` as the bearer header. Keep execution **Immediate** so the agent waits for the result before confirming a booking. The proxy routes a call using its starting agent and the conversation ID it recorded at initiation. Relish validates the routing agent against the authorised call. Booking is enabled in Dev only. For calls initiated directly on Dev without a proxy route, use the original `https://dev.relish.live/api/webhooks/elevenlabs/tools/schedule-dorian-callback` endpoint.
 
 | JSON field | Value |
 | --- | --- |
-| `conversation_id` | Dynamic variable `conversation_id` provided by Relish |
+| `agent_id` | String body parameter from ElevenLabs dynamic variable `system__agent_id`. Required through the proxy. |
+| `conversation_id` | Dynamic variable `system__conversation_id` when using the proxy. It must match the ID pinned at call initiation. The direct endpoint also accepts Relish's `conversation_id` variable. |
 | `relish_network_session` | Dynamic variable `relish_network_session` provided by Relish |
 | `confirmed` | Boolean. Send true only after the caller confirms the time |
 | `delay_seconds` | Optional positive integer for a relative time, such as 300 for five minutes |

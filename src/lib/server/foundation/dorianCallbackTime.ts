@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 const base = {
+	// The proxy needs this field. Direct Dev clients may still omit it.
+	agent_id: z.string().trim().min(1).max(255).optional(),
 	conversation_id: z.string().regex(/^conv_[a-z0-9_-]{1,235}$/i),
 	relish_network_session: z.string().regex(/^[a-f0-9]{64}$/),
 	confirmed: z.literal(true)

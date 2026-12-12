@@ -64,9 +64,12 @@ export async function checkDorianCallbacks({ db, vite, startTelephone, finishCal
 	assert.equal((await toolRequest(source, {}, fakePublish, 'dev', 'invalid-secret')).status, 401);
 	assert.equal((await toolRequest(source, { relish_network_session: '0'.repeat(64) })).status, 403);
 	assert.equal((await toolRequest(source, { confirmed: false })).status, 400);
+	assert.equal((await toolRequest(source, { agent_id: 'synthetic-other-agent' })).status, 403);
+	assert.equal((await toolRequest(source, { agent_id: 42 })).status, 400);
 	assert.equal(publications.length, 0);
 
-	const result = await (await toolRequest(source)).json();
+	// Forwarded tool payloads include the starting agent ID alongside the call credentials.
+	const result = await (await toolRequest(source, { agent_id: 'synthetic-phone-agent' })).json();
 	assert.equal(result.status, 'BOOKED');
 	assert.deepEqual(await (await toolRequest(source)).json(), result);
 	assert.equal((await (await toolRequest(source, { delay_seconds: 600 })).json()).status, 'ALREADY_BOOKED');

@@ -21,7 +21,8 @@ export async function bookDorianCallback(input: z.infer<typeof callbackRequest>,
 	const time = callbackTime(input);
 	if (!time) return { status: 'INVALID_TIME' };
 	const request = await reserveDorianCallback({
-		conversationId: input.conversation_id, sessionToken: input.relish_network_session, time
+		conversationId: input.conversation_id, agentId: input.agent_id,
+		sessionToken: input.relish_network_session, time
 	});
 	if (!request.booking) return { status: request.status };
 	const { booking } = request;

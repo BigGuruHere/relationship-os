@@ -185,7 +185,7 @@ export async function reserveDorianOutboundCall(
 
 // The phone and browser tools share the same server-issued call credentials.
 export async function reserveDorianCallback(input: {
-	conversationId: string; sessionToken: string; time: CallbackTime
+	conversationId: string; agentId?: string; sessionToken: string; time: CallbackTime
 }) {
 	const recorded = await prisma.dorianFoundationCall.findUnique({ where:
 		input.conversationId.startsWith(dorianOutboundPrefix) ? { outboundReference: input.conversationId } :
@@ -195,7 +195,10 @@ export async function reserveDorianCallback(input: {
 	const telephone = Boolean(recorded.phoneChannelId);
 	const expectedAgent = telephone ? foundationDorianPhoneAgent() : foundationDorianAgent();
 	const token = telephone ? dorianTelephoneSession(recorded) : dorianBrowserSession(recorded);
-	if (recorded.agentId !== expectedAgent || !sameMac(input.sessionToken, token)) throw new FoundationDenied();
+	// The routing field must agree with the recorded call when supplied.
+	if (recorded.agentId !== expectedAgent ||
+		(input.agentId !== undefined && input.agentId !== recorded.agentId) ||
+		!sameMac(input.sessionToken, token)) throw new FoundationDenied();
 
 	return withDorianCallAccount(recorded.ownerUserId, async (tx, root) => {
 		const call = await tx.dorianFoundationCall.findUnique({ where: { id: recorded.id } });

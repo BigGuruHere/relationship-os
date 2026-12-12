@@ -105,6 +105,21 @@ export async function checkDorianCallbacks({ db, vite, startTelephone, finishCal
 	}
 	assert.equal(publications.length, 0);
 
+	const publishWarn = mock.method(console, 'warn', () => {});
+	try {
+		const response = await toolRequest(source, { agent_id: 'synthetic-phone-agent' }, async (_url, init) =>
+			JSON.parse(init.body).action === 'dial'
+				? Response.json({ error: 'synthetic-private-provider-error' }, { status: 401 })
+				: Response.json({ messageId: 'fixture-warm' })
+		);
+		assert.deepEqual(await response.json(), { status: 'BOOKING_UNCONFIRMED' });
+		assert.deepEqual(publishWarn.mock.calls.map(call => call.arguments), [
+			['[Dorian callback] QStash publish failed', { action: 'dial', reason: 'PUBLISH_HTTP_ERROR', httpStatus: 401 }]
+		]);
+	} finally {
+		publishWarn.mock.restore();
+	}
+
 	// Forwarded tool payloads include the starting agent ID alongside the call credentials.
 	const result = await (await toolRequest(source, { agent_id: 'synthetic-phone-agent' })).json();
 	assert.equal(result.status, 'BOOKED');
